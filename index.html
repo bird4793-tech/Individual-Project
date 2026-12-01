@@ -2013,11 +2013,11 @@ $('#gen').onclick=async ()=>{
       }
     }
 
-    // 第二順位（Gemini 後台）：未填 Gemini Key 或前端直連失敗時，優先走 GAS 後台 Gemini（35 秒快速逾時，失敗自動無縫切換 Groq 備援）
+    // 第二順位（Gemini 後台）：未填 Gemini Key 或前端直連失敗時，走 GAS 後台 Gemini（純用 Gemini 確保最高品質，最長等待 90 秒）
     if (!outText) {
-      b.textContent = '✨ Gemini（GAS 後台）整理中…';
+      b.textContent = '✨ Gemini（GAS 後台）深度整理中…';
       const gasCtrl = new AbortController();
-      const gasTimer = setTimeout(() => gasCtrl.abort(), 35000);
+      const gasTimer = setTimeout(() => gasCtrl.abort(), 90000);
       try {
         const resp = await fetch(GAS_URL, {
           method: 'POST',
@@ -2030,134 +2030,15 @@ $('#gen').onclick=async ()=>{
         outText = (data.minutes || '').trim();
       } catch (gasErr) {
         lastGeminiErr = gasCtrl.signal.aborted
-          ? 'Gemini (GAS) 超過 35 秒未回應'
+          ? 'Gemini (GAS) 超過 90 秒未回應（Google 免費版忙碌中，請稍後再試）'
           : (gasErr.message || String(gasErr));
-        console.warn('Gemini GAS 失敗，準備切換 Groq 備援:', lastGeminiErr);
       } finally {
         clearTimeout(gasTimer);
       }
     }
 
-    // 第三順位（Groq 極速備援）：當 Gemini 額度用完或塞車時，自動無縫改由 Groq 接手產出會議紀錄！
-    if (!outText && groqKey) {
-      if (groqKey.includes('...') || !groqKey.startsWith('gsk_')) {
-        throw new Error(`Gemini 暫時無法使用（${lastGeminiErr}），且右上角 Groq Key 格式不正確（應為完整 gsk_ 金鑰）`);
-      }
-      const groqTextModels = (await getAvailableGroqTextModels(groqKey)).slice(0, 6);
-      const streamGroqPrompt = async (promptText) => {
-        for (const gModel of groqTextModels) {
-          try {
-            b.textContent = `⚡ Gemini 忙碌，自動改由 Groq 備援（${gModel.split('/').pop()}）…`;
-            const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-              method: 'POST',
-              headers: {
-                'Authorization': `Bearer ${groqKey}`,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                model: gModel,
-                temperature: 0.2,
-                max_tokens: 2048,
-                stream: true,
-                messages: [{ role: 'user', content: promptText }]
-              })
-            });
-            if (!resp.ok) {
-              const eJson = await resp.json().catch(() => ({}));
-              const eMsg = eJson?.error?.message || `HTTP ${resp.status}`;
-              lastGroqErr = `Groq ${gModel.split('/').pop()} (${resp.status}): ${eMsg}`;
-              console.warn(lastGroqErr);
-              if (resp.status === 401) {
-                throw new Error('Groq API Key 無效或已被刪除，請到 Groq 後台按 + Create API Key 重新建立一把貼上');
-              }
-              continue;
-            }
-            const reader = resp.body.getReader();
-            const decoder = new TextDecoder('utf-8');
-            let sseBuf = '';
-            let liveAcc = '';
-            while (true) {
-              const { value, done } = await reader.read();
-              if (done) break;
-              sseBuf += decoder.decode(value, { stream: true });
-              const lines = sseBuf.split('\n');
-              sseBuf = lines.pop() || '';
-              for (const line of lines) {
-                const trimmed = line.trim();
-                if (!trimmed.startsWith('data:')) continue;
-                const jsonStr = trimmed.slice(5).trim();
-                if (!jsonStr || jsonStr === '[DONE]') continue;
-                try {
-                  const obj = JSON.parse(jsonStr);
-                  const piece = obj?.choices?.[0]?.delta?.content || '';
-                  if (piece) {
-                    liveAcc += piece;
-                    $('#mn').value = liveAcc;
-                    $('#mn').scrollTop = $('#mn').scrollHeight;
-                  }
-                } catch (e) {}
-              }
-            }
-            if (liveAcc.trim()) return liveAcc.trim();
-          } catch (err) {
-            if (/無效/.test(err.message || '')) throw err;
-            console.warn(`Groq ${gModel} error:`, err);
-          }
-        }
-        return '';
-      };
-
-      outText = await streamGroqPrompt(p);
-
-      if (!outText && m.tx.length > 3500) {
-        try {
-          const chunkLen = 3500;
-          const chunks = [];
-          for (let pos = 0; pos < m.tx.length; pos += chunkLen) {
-            chunks.push(m.tx.slice(pos, pos + chunkLen));
-          }
-          const partSummaries = [];
-          for (let ci = 0; ci < chunks.length; ci++) {
-            b.textContent = `⚡ Groq 備援分段濃縮中（第 ${ci + 1}/${chunks.length} 段）…`;
-            let partTxt = '';
-            for (const gModel of groqTextModels) {
-              const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-                method: 'POST',
-                headers: { 'Authorization': `Bearer ${groqKey}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  model: gModel,
-                  temperature: 0.1,
-                  max_tokens: 550,
-                  messages: [{
-                    role: 'user',
-                    content: `請精簡摘錄以下會議逐字稿（第 ${ci + 1}/${chunks.length} 段）的關鍵討論、決議與待辦事項。若原文中有明確自我介紹或直接呼喚的真實人名（保留原拼寫）請一併列出，切勿憑空猜測或把品牌／物品誤當成人名：\n\n${chunks[ci]}`
-                  }]
-                })
-              });
-              if (!resp.ok) continue;
-              const d = await resp.json();
-              partTxt = (d?.choices?.[0]?.message?.content || '').trim();
-              if (partTxt) break;
-            }
-            if (partTxt) partSummaries.push(`--- 第 ${ci + 1} 段重點 ---\n${partTxt}`);
-            if (ci < chunks.length - 1) await new Promise(r => setTimeout(r, 800));
-          }
-          if (partSummaries.length) {
-            const mergedPrompt = p.replace(`會議逐字稿：\n${m.tx}`, `會議逐字稿分段重點：\n${partSummaries.join('\n\n')}`);
-            outText = await streamGroqPrompt(mergedPrompt);
-          }
-        } catch (chunkErr) {
-          console.warn('Groq 分段濃縮略過:', chunkErr);
-        }
-      }
-    }
-
     if (!outText) {
-      throw new Error(
-        lastGroqErr
-          ? `Gemini 失敗（${lastGeminiErr || '忙碌中'}）；備援 Groq 也失敗：${lastGroqErr}`
-          : (lastGeminiErr || 'AI 伺服器暫時忙碌中，請稍後再試')
-      );
+      throw new Error(lastGeminiErr || 'Gemini 伺服器暫時忙碌中，請稍後再試');
     }
 
     if(!outText.includes('錄音建檔時間')){
