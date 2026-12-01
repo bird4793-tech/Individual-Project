@@ -990,8 +990,8 @@ async function requestGroqWhisperChunk(audioBlob, chunkFileName, offsetSec, groq
   const groqPrompt = (langVal === 'zh-TW' || langVal === 'zh-HK')
     ? '以下是繁體中文會議逐字稿，請使用正體中文與全形標點符號。'
     : '';
-  // 優先使用完整版 whisper-large-v3（完整 32 層解碼，漏句與吞字最少、最準確），turbo 作為備援
-  const groqModels = ['whisper-large-v3', 'whisper-large-v3-turbo'];
+  // 優先使用 whisper-large-v3-turbo（在手機現場錄音與雜訊環境下幻覺最少、最快最乾淨），large-v3 作為備援
+  const groqModels = ['whisper-large-v3-turbo', 'whisper-large-v3'];
   const fmtAbs = sec => {
     const t = Math.max(0, Math.floor(sec));
     const h = Math.floor(t / 3600);
