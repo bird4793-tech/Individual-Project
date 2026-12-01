@@ -156,8 +156,14 @@ footer{position:relative;margin-top:20px;height:160px;line-height:0}
   <div class="hr">
     <button class="mode-pill" id="md" type="button" title="一鍵切換職場正經文案與甩鍋幽默文案">🎭 甩鍋模式</button>
     <button class="lk" id="th" type="button"></button>
-    <div class="keybox">
-      <input id="key" type="password" placeholder="API Key" autocomplete="off" aria-label="API Key">
+    <div class="keybox" style="display:inline-flex;align-items:center;gap:4px">
+      <input id="gkey" type="password" placeholder="Groq Key（極速聽寫）" autocomplete="off" aria-label="Groq API Key" style="width:165px">
+      <button class="lk" id="tgkey" type="button" title="顯示或隱藏 Groq 金鑰" aria-label="顯示或隱藏 Groq 金鑰" style="display:inline-flex;align-items:center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <div class="keybox" style="display:inline-flex;align-items:center;gap:4px">
+      <input id="key" type="password" placeholder="Gemini Key（選填）" autocomplete="off" aria-label="Gemini API Key" style="width:155px">
       <button class="lk" id="tkey" type="button" title="顯示或隱藏金鑰" aria-label="顯示或隱藏金鑰" style="display:inline-flex;align-items:center">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
@@ -214,8 +220,10 @@ footer{position:relative;margin-top:20px;height:160px;line-height:0}
       </div>
     </div>
 
+    <input type="hidden" id="l1" value="auto">
+
     <div class="dropzone" id="dz" role="button" tabindex="0">
-      <b>📂 點擊或拖曳錄音檔至此，AI 直接聽寫成逐字稿</b>
+      <b>📂 點擊或拖曳錄音檔至此，AI 直接依原音語言聽寫成逐字稿</b>
       <small>支援 mp3 / m4a / wav / webm / ogg（單檔時長上限 3 小時，最大 2GB）</small>
       <input type="file" id="upf" accept="audio/*" style="display:none">
     </div>
@@ -223,8 +231,9 @@ footer{position:relative;margin-top:20px;height:160px;line-height:0}
     <div class="pbox" id="pbox" role="status" aria-live="polite">
       <div class="pbox-top">
         <span id="ptxt">🤖 音檔就緒！AI 正在認領是誰在講幹話…</span>
-        <div style="display:flex;align-items:center;gap:12px;flex-shrink:0">
+        <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
           <b id="ppct">0%</b>
+          <button type="button" class="lk" id="presume" style="display:none;color:var(--amber);font-size:12px;border:1px solid var(--amber);border-radius:999px;padding:1px 10px">▶ 繼續聽寫</button>
           <button type="button" class="lk" id="pcancel" style="color:var(--warn);font-size:12px;border:1px solid var(--warn);border-radius:999px;padding:1px 9px">取消</button>
         </div>
       </div>
@@ -237,41 +246,25 @@ footer{position:relative;margin-top:20px;height:160px;line-height:0}
     </div>
     <div class="evid" id="evid">
       <audio id="aud" controls></audio>
+      <button type="button" class="btn" id="retrans" title="依照目前選擇的「逐字稿收音語言」重新聽寫這段音檔">🔄 重新聽寫</button>
       <a class="btn main" id="dla" download="錄音鐵證.webm">下載錄音鐵證</a>
     </div>
     <textarea id="tx" placeholder="或是貼上大家剛剛死不承認的對話內容…"></textarea>
-    <div class="sel">
-      <div>
-        <label for="l1" style="margin-top:0">收音語言</label>
-        <select id="l1">
-          <option value="auto" selected>自動偵測 (Auto)</option>
-          <option value="zh-TW">正體中文</option>
-          <option value="nan-TW">台語 (閩南語 / AI 原音辨識)</option>
-          <option value="zh-HK">廣東話 (粵語)</option>
-          <option value="en-US">English</option>
-          <option value="ja-JP">日本語</option>
-          <option value="th-TH">ไทย (Thai)</option>
-          <option value="ko-KR">한국어 (Korean)</option>
-          <option value="es-ES">Español</option>
-          <option value="fr-FR">Français</option>
-          <option value="de-DE">Deutsch</option>
-        </select>
-      </div>
-      <div>
-        <label for="l2" style="margin-top:0">紀錄語言</label>
-        <select id="l2">
-          <option selected>正體中文（標準）</option>
-          <option>台語（道地台語漢字口吻）</option>
-          <option>廣東話</option>
-          <option>日本語</option>
-          <option>English</option>
-          <option>ไทย</option>
-          <option>한국어</option>
-          <option>Español</option>
-          <option>Français</option>
-          <option>Deutsch</option>
-        </select>
-      </div>
+    <div style="margin:12px 0 18px">
+      <label for="l2" style="margin-top:0">會議紀錄輸出語言（下方生成會議紀錄用）</label>
+      <select id="l2">
+        <option selected>正體中文（標準）</option>
+        <option value="same">跟隨對話原語言 (Same as spoken)</option>
+        <option>台語（道地台語漢字口吻）</option>
+        <option>廣東話</option>
+        <option>日本語</option>
+        <option>English</option>
+        <option>ไทย</option>
+        <option>한국어</option>
+        <option>Español</option>
+        <option>Français</option>
+        <option>Deutsch</option>
+      </select>
     </div>
     <button class="btn main" id="gen">煉成甩鍋生死簿（AI 抓戰犯）</button>
   </section>
@@ -365,10 +358,15 @@ if(!S.ms.find(m=>m.id==S.cur))S.cur=S.ms[0].id;
 const cur=()=>S.ms.find(m=>m.id==S.cur);
 const st=m=>new Date(m.time).getTime(),en=m=>st(m)+m.dur*6e4;
 const save=()=>W('mp2',S);
-let recording=false,rec=null,committed='',mRec=null,mChunks=[],mStream=null,audioUrl=null,lastAudioBlob=null,recTimer=null,recSec=0,keepAliveTimer=null;
+let recording=false,rec=null,committed='',mRec=null,mChunks=[],mStream=null,audioUrl=null,lastAudioBlob=null,lastAudioName='',recTimer=null,recSec=0,keepAliveTimer=null;
 
 function getCleanApiKey(){
   const raw = ($('#key') && $('#key').value) || L('gemini_custom_key', '') || '';
+  return raw.replace(/[\s\r\n"']/g, '').trim();
+}
+
+function getCleanGroqKey(){
+  const raw = ($('#gkey') && $('#gkey').value) || L('groq_custom_key', '') || '';
   return raw.replace(/[\s\r\n"']/g, '').trim();
 }
 
@@ -453,6 +451,7 @@ function load(){
   $('#tx').value=m.tx;
   $('#mn').value=m.min;
   $('#key').value = L('gemini_custom_key', '');
+  if($('#gkey')) $('#gkey').value = L('groq_custom_key', '');
   updateWordCount();
   rl();chips();tick();
 }
@@ -479,6 +478,19 @@ $('#key').addEventListener('input', syncApiKeyInput);
 $('#key').addEventListener('change', syncApiKeyInput);
 $('#key').addEventListener('paste', () => setTimeout(syncApiKeyInput, 20));
 
+function syncGroqKeyInput(){
+  const el = $('#gkey');
+  if(!el) return;
+  const cleaned = el.value.replace(/[\s\r\n"']/g, '').trim();
+  if(el.value !== cleaned) el.value = cleaned;
+  W('groq_custom_key', cleaned);
+}
+if($('#gkey')){
+  $('#gkey').addEventListener('input', syncGroqKeyInput);
+  $('#gkey').addEventListener('change', syncGroqKeyInput);
+  $('#gkey').addEventListener('paste', () => setTimeout(syncGroqKeyInput, 20));
+}
+
 const EYE_OPEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF  = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
 
@@ -488,6 +500,14 @@ $('#tkey').onclick=()=>{
   k.type = isPass ? 'text' : 'password';
   $('#tkey').innerHTML = isPass ? EYE_OFF : EYE_OPEN;
 };
+if($('#tgkey')){
+  $('#tgkey').onclick=()=>{
+    const k=$('#gkey');
+    const isPass = k.type === 'password';
+    k.type = isPass ? 'text' : 'password';
+    $('#tgkey').innerHTML = isPass ? EYE_OFF : EYE_OPEN;
+  };
+}
 
 $('#list').onclick=e=>{const r=e.target.closest('.mi');if(r){S.cur=r.dataset.id;save();load()}};
 $('#add').onclick=()=>{const m=nm();S.ms.push(m);S.cur=m.id;save();load()};
@@ -613,14 +633,93 @@ function blobToBase64(blob){
 
 function getSafeAudioMime(blob, fileName){
   const raw = ((blob && blob.type) || '').split(';')[0].trim().toLowerCase();
-  if(raw && raw !== 'application/octet-stream' && raw !== 'audio/x-m4a') return raw;
   const name = (fileName || '').toLowerCase();
-  if(name.endsWith('.m4a') || name.endsWith('.mp4')) return 'audio/mp4';
-  if(name.endsWith('.mp3')) return 'audio/mp3';
-  if(name.endsWith('.wav')) return 'audio/wav';
+  if(raw === 'audio/x-m4a' || raw === 'audio/m4a' || raw === 'video/mp4' || name.endsWith('.m4a') || name.endsWith('.mp4')) return 'audio/mp4';
+  if(raw === 'audio/mpeg' || name.endsWith('.mp3')) return 'audio/mp3';
+  if(raw === 'audio/x-wav' || raw === 'audio/wave' || name.endsWith('.wav')) return 'audio/wav';
   if(name.endsWith('.ogg')) return 'audio/ogg';
   if(name.endsWith('.aac')) return 'audio/aac';
+  if(name.endsWith('.flac')) return 'audio/flac';
+  if(raw && raw !== 'application/octet-stream') return raw;
   return 'audio/webm';
+}
+
+// 將 AudioBuffer 的指定區間壓成標準 16kHz 單聲道 16-bit WAV（Gemini 100% 吃得下，徹底解決手機 .m4a 報 Unable to process）
+function encodeAudioBufferSegmentToWav(audioBuffer, startSample, endSample, targetRate = 16000){
+  const numChannels = audioBuffer.numberOfChannels;
+  const srcRate = audioBuffer.sampleRate;
+  const srcLen = Math.max(1, endSample - startSample);
+  const outRate = srcRate > targetRate ? targetRate : srcRate;
+  const ratio = srcRate / outRate;
+  const outLen = Math.max(1, Math.floor(srcLen / ratio));
+  const dataBytes = outLen * 2;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+  const writeStr = (offset, str) => {
+    for(let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, outRate, true);
+  view.setUint32(28, outRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataBytes, true);
+
+  const channels = [];
+  for(let c = 0; c < numChannels; c++) channels.push(audioBuffer.getChannelData(c));
+  let offset = 44;
+  for(let i = 0; i < outLen; i++){
+    const srcIdx = Math.min(endSample - 1, startSample + Math.floor(i * ratio));
+    let sum = 0;
+    for(let c = 0; c < numChannels; c++) sum += channels[c][srcIdx];
+    const sample = Math.max(-1, Math.min(1, sum / numChannels));
+    view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+    offset += 2;
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+// 在瀏覽器端解碼並重採樣為 16kHz 單聲道 WAV，依每段 5 分鐘切段（每段約 9.1MB，速度極快且完全相容 Gemini）
+async function decodeAndSliceToWavSegments(blob, maxTotalSec = 10800, segmentSec = 300){
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if(!AudioCtx) return null;
+  let ctx = null;
+  try{
+    try{
+      ctx = new AudioCtx({ sampleRate: 16000 });
+    }catch(e){
+      ctx = new AudioCtx();
+    }
+    const arrayBuf = await blob.arrayBuffer();
+    const audioBuffer = await ctx.decodeAudioData(arrayBuf.slice(0));
+    const sr = audioBuffer.sampleRate;
+    const totalSamples = Math.min(audioBuffer.length, Math.floor(maxTotalSec * sr));
+    const segSamples = Math.max(sr * 30, Math.floor(segmentSec * sr));
+    const segments = [];
+    for(let start = 0; start < totalSamples; start += segSamples){
+      const end = Math.min(totalSamples, start + segSamples);
+      const wavBlob = encodeAudioBufferSegmentToWav(audioBuffer, start, end);
+      segments.push({
+        blob: wavBlob,
+        mimeType: 'audio/wav',
+        offsetSec: Math.round(start / sr),
+        endSec: Math.round(end / sr)
+      });
+    }
+    return segments;
+  }catch(err){
+    console.warn('瀏覽器 WAV 轉檔略過，退回原檔通道:', err);
+    return null;
+  }finally{
+    if(ctx){ try{ await ctx.close(); }catch(e){} }
+  }
 }
 
 function getAudioDurationSec(blob){
@@ -690,6 +789,26 @@ let progTimer = null;
 let progStartAt = 0;
 let progBaseText = '';
 let currentAbortCtrl = null;
+let resumeTask = null;
+
+function sleepWithAbort(ms, signal){
+  return new Promise((resolve, reject) => {
+    if(signal && signal.aborted) return reject(new Error('已手動取消'));
+    const timer = setTimeout(() => {
+      if(signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('已手動取消'));
+    };
+    if(signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function isRetryableServerError(msg){
+  return /high demand|503|429|overloaded|temporarily|rate limit|resource exhausted|忙碌|尖峰|逾時|failed to fetch|network/i.test(String(msg || ''));
+}
 
 function startProgressUI(initialText, estSeconds = 30){
   const pbox = $('#pbox'), ptxt = $('#ptxt'), ppct = $('#ppct'), pfill = $('#pfill');
@@ -697,6 +816,8 @@ function startProgressUI(initialText, estSeconds = 30){
   clearInterval(progTimer);
   progStartAt = Date.now();
   progBaseText = initialText || '🤖 音檔就緒！AI 正在認領是誰在講幹話…';
+  if($('#pcancel')) $('#pcancel').textContent = '取消';
+  if($('#presume')) $('#presume').style.display = 'none';
   pbox.style.display = 'block';
   pbox.classList.add('on');
   ptxt.textContent = progBaseText;
@@ -746,6 +867,8 @@ function finishProgressUI(success = true, finalMsg = ''){
   const pbox = $('#pbox'), ptxt = $('#ptxt'), ppct = $('#ppct'), pfill = $('#pfill');
   if(!pbox) return;
   if(success){
+    resumeTask = null;
+    if($('#presume')) $('#presume').style.display = 'none';
     if(ptxt) ptxt.textContent = finalMsg || '✅ 聽寫與發言者標記完成！';
     if(ppct) ppct.textContent = '100%';
     if(pfill) pfill.style.width = '100%';
@@ -754,12 +877,26 @@ function finishProgressUI(success = true, finalMsg = ''){
       pbox.style.display = 'none';
     }, 3200);
   } else {
+    // 失敗時保留錯誤訊息在畫面上不自動消失，方便使用者查看、截圖或直接斷點續傳
     if(ptxt) ptxt.textContent = finalMsg || '⚠️ 聽寫已取消或中斷';
-    setTimeout(()=> {
-      pbox.classList.remove('on');
-      pbox.style.display = 'none';
-    }, 4500);
+    if($('#pcancel')) $('#pcancel').textContent = '關閉';
+    if($('#presume')){
+      if(resumeTask && resumeTask.wavSegments && resumeTask.nextIdx < resumeTask.wavSegments.length){
+        $('#presume').textContent = `▶ 從第 ${resumeTask.nextIdx + 1} 段繼續`;
+        $('#presume').style.display = 'inline-block';
+      } else {
+        $('#presume').style.display = 'none';
+      }
+    }
   }
+}
+
+if($('#presume')){
+  $('#presume').onclick = () => {
+    if(!resumeTask) return;
+    const saved = resumeTask;
+    transcribeAudioWithGemini(saved.blob, { ...saved.options, resumeState: saved });
+  };
 }
 
 if($('#pcancel')){
@@ -767,31 +904,37 @@ if($('#pcancel')){
     if(currentAbortCtrl){
       try{ currentAbortCtrl.abort(); }catch(e){}
       currentAbortCtrl = null;
+      finishProgressUI(false, '🛑 已手動取消音檔聽寫（可按「繼續聽寫」接續，或重新上傳）');
+      const dz = $('#dz');
+      if(dz) dz.style.opacity = '1';
+      toast('已取消目前的聽寫任務');
+    } else {
+      const pbox = $('#pbox');
+      if(pbox){
+        pbox.classList.remove('on');
+        pbox.style.display = 'none';
+      }
     }
-    finishProgressUI(false, '🛑 已手動取消音檔聽寫（可重新點選音檔或填入右上角 API Key 加速重試）');
-    const dz = $('#dz');
-    if(dz) dz.style.opacity = '1';
-    toast('已取消目前的聽寫任務');
   };
 }
 
-// 確保每一行逐字稿都有【甲】【乙】【丙】【丁】發言者代號的保底格式化器
+// 確保每一行逐字稿都有【甲】…【癸】＋【子】…【亥】發言者代號的保底格式化器
 function ensureSpeakerLabels(rawText){
   if(!rawText) return '';
-  const speakers = ['甲', '乙', '丙', '丁'];
+  const speakers = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛', '壬', '癸', '子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
   let spkIdx = 0;
   const lines = rawText.split('\n');
   return lines.map(line => {
     const trimmed = line.trim();
     if(!trimmed || trimmed.startsWith('⚠️')) return line;
-    if(/【[甲乙丙丁戊己A-D]|说话者|說話者|Speaker/i.test(trimmed)){
+    if(/【[^】]{1,24}】|说话者|說話者|Speaker/i.test(trimmed)){
       return trimmed;
     }
     const m = trimmed.match(/^(\[(?:\d{1,2}:)?\d{2}:\d{2}\])\s*(.*)$/);
     if(m){
       const ts = m[1];
       let content = m[2].replace(/^[:：\-—\s]+/, '');
-      const spkMatch = content.match(/^([甲乙丙丁])[:：]\s*(.*)$/);
+      const spkMatch = content.match(/^([甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥])[:：]\s*(.*)$/);
       if(spkMatch){
         return `${ts} 【${spkMatch[1]}】：${spkMatch[2]}`;
       }
@@ -803,11 +946,12 @@ function ensureSpeakerLabels(rawText){
   }).join('\n');
 }
 
-async function uploadLargeAudioViaFilesAPI(blob, apiKey, displayName){
+async function uploadLargeAudioViaFilesAPI(blob, apiKey, displayName, signal){
   const mimeType = getSafeAudioMime(blob, displayName);
   const numBytes = blob.size;
   const startRes = await fetch(`https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(apiKey)}`, {
     method: 'POST',
+    signal,
     headers: {
       'X-Goog-Upload-Protocol': 'resumable',
       'X-Goog-Upload-Command': 'start',
@@ -826,8 +970,8 @@ async function uploadLargeAudioViaFilesAPI(blob, apiKey, displayName){
 
   const uploadRes = await fetch(uploadUrl, {
     method: 'POST',
+    signal,
     headers: {
-      'Content-Length': String(numBytes),
       'X-Goog-Upload-Offset': '0',
       'X-Goog-Upload-Command': 'upload, finalize'
     },
@@ -842,9 +986,10 @@ async function uploadLargeAudioViaFilesAPI(blob, apiKey, displayName){
 
   let attempts = 0;
   while(fileObj.state === 'PROCESSING' && attempts < 60){
+    if(signal && signal.aborted) throw new Error('已手動取消');
     await new Promise(r => setTimeout(r, 2000));
     attempts++;
-    const checkRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileObj.name}?key=${encodeURIComponent(apiKey)}`);
+    const checkRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileObj.name}?key=${encodeURIComponent(apiKey)}`, { signal });
     if(checkRes.ok){
       fileObj = await checkRes.json();
     }
@@ -853,10 +998,251 @@ async function uploadLargeAudioViaFilesAPI(blob, apiKey, displayName){
   return fileObj;
 }
 
+// 依音檔長度或檔案大小動態計算合理的「首字超時保險絲」毫秒數（避免長音檔 Prefill 被過短的 12 秒超時誤殺）
+function calcFirstByteTimeoutMs(durSec, fileSizeBytes){
+  if(durSec > 0){
+    // 短音檔最少 20 秒；每分鐘音檔約增加 2.7 秒 Prefill 緩衝；上限 180 秒（3 分鐘）
+    return Math.min(180000, Math.max(20000, Math.round(durSec * 45) + 20000));
+  }
+  const sizeMB = (fileSizeBytes || 0) / (1024 * 1024);
+  return Math.min(180000, Math.max(25000, Math.round(sizeMB * 3000) + 25000));
+}
+
+// Groq Whisper 極速聽寫（免費額度大、38 分鐘約 15~30 秒完成、幾乎不 503，支援 verbose_json 精準時間戳記）
+async function requestGroqWhisperChunk(audioBlob, chunkFileName, offsetSec, groqKey, langVal, signal, segLabel = ''){
+  const langMap = {
+    'zh-TW': 'zh', 'zh-HK': 'zh', 'en-US': 'en', 'ja-JP': 'ja',
+    'th-TH': 'th', 'ko-KR': 'ko', 'es-ES': 'es', 'fr-FR': 'fr', 'de-DE': 'de'
+  };
+  const groqLang = langMap[langVal] || '';
+  const groqPrompt = (langVal === 'zh-TW' || langVal === 'zh-HK')
+    ? '以下是繁體中文會議逐字稿，請使用正體中文與全形標點符號。'
+    : '';
+  const groqModels = ['whisper-large-v3-turbo', 'whisper-large-v3'];
+  const fmtAbs = sec => {
+    const t = Math.max(0, Math.floor(sec));
+    const h = Math.floor(t / 3600);
+    const m = Math.floor((t % 3600) / 60);
+    const s = t % 60;
+    return h > 0 ? `[${pad(h)}:${pad(m)}:${pad(s)}]` : `[${pad(m)}:${pad(s)}]`;
+  };
+
+  let lastErr = '';
+  for(const model of groqModels){
+    for(let retry = 0; retry < 2; retry++){
+      if(signal && signal.aborted) throw new Error('已手動取消');
+      const fd = new FormData();
+      fd.append('file', audioBlob, chunkFileName || 'audio.wav');
+      fd.append('model', model);
+      fd.append('response_format', 'verbose_json');
+      fd.append('temperature', '0');
+      if(groqLang) fd.append('language', groqLang);
+      if(groqPrompt) fd.append('prompt', groqPrompt);
+
+      const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${groqKey}` },
+        signal,
+        body: fd
+      });
+
+      if(resp.ok){
+        const data = await resp.json();
+        if(Array.isArray(data.segments) && data.segments.length){
+          const lines = data.segments
+            .map(seg => {
+              const txt = (seg.text || '').trim();
+              if(!txt) return '';
+              return `${fmtAbs((seg.start || 0) + offsetSec)} ${txt}`;
+            })
+            .filter(Boolean);
+          if(lines.length) return lines.join('\n');
+        }
+        const plain = (data.text || '').trim();
+        if(plain) return `${fmtAbs(offsetSec)} ${plain}`;
+        lastErr = `${model}: 回傳空白`;
+        break;
+      }
+
+      const errJson = await resp.json().catch(()=>({}));
+      const errMsg = errJson?.error?.message || `HTTP ${resp.status}`;
+      lastErr = `Groq ${model} (${resp.status}): ${errMsg}`;
+
+      if(resp.status === 401){
+        throw new Error('Groq API Key 無效，請確認右上角 Groq Key 是否貼正確（開頭應為 gsk_）');
+      }
+      if(resp.status === 429 && retry === 0){
+        const waitHeader = parseInt(resp.headers.get('retry-after') || '10', 10);
+        const waitS = Number.isFinite(waitHeader) ? Math.min(30, Math.max(5, waitHeader)) : 10;
+        updateProgressUI(`⏳ Groq 速率限制${segLabel ? `（${segLabel}）` : ''}，${waitS} 秒後自動重試…`);
+        await sleepWithAbort(waitS * 1000, signal);
+        continue;
+      }
+      break;
+    }
+  }
+  throw new Error(lastErr || 'Groq 聽寫失敗');
+}
+
+// 動態向 Groq API 查詢「目前帳號真正可用」的文字對話模型（徹底避免模型改名或下架導致 404）
+let cachedGroqTextModels = null;
+async function getAvailableGroqTextModels(groqKey){
+  if(Array.isArray(cachedGroqTextModels) && cachedGroqTextModels.length) return cachedGroqTextModels;
+  try{
+    const resp = await fetch('https://api.groq.com/openai/v1/models', {
+      headers: { 'Authorization': `Bearer ${groqKey}` }
+    });
+    if(resp.ok){
+      const json = await resp.json();
+      const rawIds = (json.data || [])
+        .filter(m => m && m.id && m.active !== false)
+        .map(m => m.id)
+        .filter(id => !/whisper|tts|guard|orpheus|embed|moderation|playai|audio|vision-preview|allam/i.test(id));
+      if(rawIds.length){
+        // 優先排強力大型對話模型（Llama 4 / 70B / Qwen / GPT-OSS / Kimi / Llama 3 等）
+        const score = id => {
+          const s = id.toLowerCase();
+          if(s.includes('llama-4-maverick') || s.includes('llama-4-scout')) return 100;
+          if(s.includes('70b') || s.includes('120b')) return 95;
+          if(s.includes('gpt-oss') || s.includes('qwen') || s.includes('kimi') || s.includes('deepseek')) return 90;
+          if(s.includes('llama-3.3') || s.includes('llama-3.2') || s.includes('llama-3.1')) return 85;
+          if(s.includes('compound')) return 70;
+          return 50;
+        };
+        rawIds.sort((a, b) => score(b) - score(a));
+        cachedGroqTextModels = rawIds;
+        console.log('Groq 可用文字模型:', cachedGroqTextModels);
+        return cachedGroqTextModels;
+      }
+    }
+  }catch(e){
+    console.warn('查詢 Groq 可用模型清單失敗，使用備用名單:', e);
+  }
+  return ['llama-3.3-70b-versatile', 'meta-llama/llama-4-scout-17b-16e-instruct', 'qwen/qwen3-32b', 'openai/gpt-oss-120b'];
+}
+
+// 透過 Groq Llama 兩階段辨識說話者：先全域掃描人數與真實姓名（沒提到名字則依十天干＋十二地支編號），再一致地標記每一行
+async function labelSpeakersWithGroqLlama(rawText, groqKey, signal, onProgress, presetRoster = ''){
+  if(!rawText || !rawText.trim()) return rawText;
+  const allLines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
+  if(!allLines.length) return rawText;
+  const llamaModels = (await getAvailableGroqTextModels(groqKey)).slice(0, 4);
+
+  // Step 1：若未傳入已知人物表，先全域掃描這場會議有幾個人、對話中有提到哪些真實人名／稱呼
+  let rosterHint = (presetRoster || '').trim();
+  if(!rosterHint){
+  try{
+    if(onProgress) onProgress('🔍 正在全域分析會議人數與人名…', 15);
+    // 取前中後抽樣（最多約 12000 字）讓模型掌握整場會議的人物名單
+    const sampleText = rawText.length > 12000
+      ? (rawText.slice(0, 5000) + '\n...\n' + rawText.slice(Math.floor(rawText.length / 2) - 2000, Math.floor(rawText.length / 2) + 2000) + '\n...\n' + rawText.slice(-3000))
+      : rawText;
+    for(const model of llamaModels){
+      const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${groqKey}`, 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          messages: [
+            {
+              role: 'system',
+              content:
+                '請快速分析這份會議逐字稿中總共有幾位實際發言者，並找出對話中明確提到的真實姓名或稱呼（不要把只是被討論到的第三人當成發言者）。\n' +
+                '請輸出簡短的一行「發言者清單」，規則：\n' +
+                '- 有明確姓名或稱呼者直接用名字，例如：【Alex】、【Sarah】\n' +
+                '- 不知道名字的發言者依序用十天干【甲】【乙】【丙】【丁】【戊】【己】【庚】【辛】【壬】【癸】、第 11～22 人接十二地支【子】【丑】【寅】【卯】【辰】【巳】【午】【未】【申】【酉】【戌】【亥】。\n' +
+                '只輸出清單本身與簡短角色特徵（50字以內），不要多餘說明。'
+            },
+            { role: 'user', content: sampleText }
+          ]
+        })
+      });
+      if(!resp.ok) continue;
+      const data = await resp.json();
+      const rTxt = (data?.choices?.[0]?.message?.content || '').trim();
+      if(rTxt){
+        rosterHint = rTxt;
+        break;
+      }
+    }
+  }catch(e){
+    if(signal && signal.aborted) throw new Error('已手動取消');
+  }
+  }
+
+  // Step 2：帶著同一份人物表分批標記每一行（保留原始時間戳記與原語言文字）
+  const BATCH_SIZE = 60;
+  const totalBatches = Math.ceil(allLines.length / BATCH_SIZE);
+  const outBatches = [];
+
+  for(let b = 0; b < totalBatches; b++){
+    if(signal && signal.aborted) throw new Error('已手動取消');
+    if(b > 0) await new Promise(r => setTimeout(r, 350));
+    const batchLines = allLines.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
+    const batchStr = batchLines.join('\n');
+    if(onProgress){
+      const pct = 20 + Math.round(((b + 0.3) / totalBatches) * 75);
+      onProgress(`🎭 正在標記說話者人名／代號（第 ${b + 1} / ${totalBatches} 批）…`, pct);
+    }
+    let labeled = '';
+
+    for(const model of llamaModels){
+      try{
+        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${groqKey}`,
+            'Content-Type': 'application/json'
+          },
+          signal,
+          body: JSON.stringify({
+            model,
+            temperature: 0.1,
+            messages: [
+              {
+                role: 'system',
+                content:
+                  '你是一位專業會議逐字稿整理員。請根據對話脈絡為每一行加上一致的說話者標籤。\n' +
+                  (rosterHint ? `【本場會議已知人物與背景】：\n${rosterHint}\n` : '') +
+                  '規則：\n' +
+                  '1. 若上方「已知人物與背景」或對話中已經有明確人名／稱呼（例如 Alex、Sarah、王經理），請**優先直接使用【真實姓名／稱呼】**（例如：[14:04] 【Alex】：what I mentioned...），不要退回寫【甲】【乙】！只有在真的無法判斷是哪位已知人物、或出現名單以外的未知發言者時，才依序使用十天干【甲】【乙】【丙】【丁】【戊】【己】【庚】【辛】【壬】【癸】、第 11～22 人用十二地支【子】【丑】【寅】【卯】【辰】【巳】【午】【未】【申】【酉】【戌】【亥】。\n' +
+                  '2. 絕對不可翻譯、改寫、刪減或合併任何一行，必須完整保留每一行的原始 [分:秒] 時間戳記與原語言文字。\n' +
+                  '3. 只輸出標記後的逐字稿，不要加任何說明文字。'
+              },
+              { role: 'user', content: batchStr }
+            ]
+          })
+        });
+        if(resp.status === 429){
+          await new Promise(r => setTimeout(r, 2500));
+          continue;
+        }
+        if(!resp.ok) continue;
+        const data = await resp.json();
+        const txt = (data?.choices?.[0]?.message?.content || '').trim();
+        const outLines = txt.split('\n').map(l => l.trim()).filter(Boolean);
+        if(outLines.length >= Math.floor(batchLines.length * 0.75)){
+          labeled = ensureSpeakerLabels(txt);
+          break;
+        }
+      }catch(e){
+        if(signal && signal.aborted) throw new Error('已手動取消');
+      }
+    }
+
+    outBatches.push(labeled || ensureSpeakerLabels(batchStr));
+  }
+  return outBatches.join('\n');
+}
+
 async function transcribeAudioWithGemini(blob, options = {}){
-  const { replaceExisting = false, fileName = '' } = options;
+  const { replaceExisting = false, fileName = '', resumeState = null } = options;
   syncApiKeyInput();
+  syncGroqKeyInput();
   const apiKey = getCleanApiKey();
+  const groqKey = getCleanGroqKey();
   if(!blob || blob.size < 400){
     return toast('音檔過短或沒有聲音，無法聽寫');
   }
@@ -871,9 +1257,18 @@ async function transcribeAudioWithGemini(blob, options = {}){
   if(dz) dz.style.opacity = '0.6';
 
   const isFormal = (L('mp_mode', 'funny') === 'formal');
-  const durSec = await getAudioDurationSec(blob);
-  const estTotalSec = Math.max(20, Math.round((durSec > 0 ? durSec : 180) * 0.08) + 12);
-  startProgressUI(isFormal ? '🤖 音檔就緒！AI 正在進行語音辨識與發言者標記…' : '🤖 音檔就緒！AI 正在認領是誰在講幹話…', estTotalSec);
+  const durSec = resumeState ? resumeState.durSec : await getAudioDurationSec(blob);
+  const estTotalSec = groqKey
+    ? Math.max(10, Math.round((durSec > 0 ? durSec : 180) * 0.015) + 8)
+    : Math.max(20, Math.round((durSec > 0 ? durSec : 180) * 0.1) + 15);
+  startProgressUI(
+    resumeState
+      ? `▶ 正在從第 ${resumeState.nextIdx + 1} / ${resumeState.wavSegments.length} 段繼續聽寫…`
+      : (groqKey
+          ? '⚡ 啟動 Groq Whisper 極速聽寫通道…'
+          : (isFormal ? '🤖 音檔就緒！AI 正在進行語音辨識與發言者標記…' : '🤖 音檔就緒！AI 正在認領是誰在講幹話…')),
+    estTotalSec
+  );
 
   const MAX_SEC = 3 * 3600;
   let overLimitWarning = false;
@@ -895,7 +1290,101 @@ async function transcribeAudioWithGemini(blob, options = {}){
   try{
     const l1 = $('#l1').value;
     const isTaiwanese = (l1 === 'nan-TW');
-    let langInstruction = '請使用繁體中文逐字聽寫這段錄音的對話內容。';
+
+    // ========== 極速通道：若已填入 Groq Key（且非台語模式），優先走 Groq Whisper Large v3 Turbo ==========
+    if(groqKey && !isTaiwanese){
+      const box = $('#tx');
+      const initialPrefix = resumeState
+        ? resumeState.initialPrefix
+        : ((replaceExisting || !box.value.trim()) ? '' : (box.value.trimEnd() + '\n\n'));
+      const GROQ_MAX_BYTES = 24 * 1024 * 1024;
+      let directDone = false;
+
+      // 若原檔小於 24MB 且非續傳，先直接單檔秒傳 Groq（38 分鐘 .m4a 通常約 15~22MB，10 秒內一次轉完！）
+      if(!resumeState && blob.size <= GROQ_MAX_BYTES && durSec <= MAX_SEC){
+        try{
+          updateProgressUI('⚡ 正在透過 Groq Whisper 極速轉錄整段音檔（約 10～25 秒）…', 35);
+          const directText = await requestGroqWhisperChunk(blob, fileName || 'meeting.m4a', 0, groqKey, l1, signal);
+          if(directText){
+            // 先即時顯示逐字稿，再快速用 Groq Llama 依對話脈絡補上【甲】【乙】【丙】【丁】
+            box.value = initialPrefix + directText + '\n';
+            cur().tx = box.value;
+            updateWordCount();
+            updateProgressUI('🎭 正在依對話脈絡標記【甲】【乙】【丙】【丁】發言者代號…', 82);
+            const labeledDirect = await labelSpeakersWithGroqLlama(directText, groqKey, signal);
+            box.value = initialPrefix + labeledDirect + '\n';
+            committed = box.value;
+            cur().tx = box.value;
+            updateWordCount();
+            save();
+            box.scrollTop = box.scrollHeight;
+            directDone = true;
+          }
+        }catch(directErr){
+          if(signal.aborted || /無效|401/.test(directErr.message || '')) throw directErr;
+          console.warn('Groq 原檔直傳失敗，改採 10 分鐘標準 WAV 分段:', directErr);
+        }
+      }
+
+      if(!directDone){
+        let wavSegments = resumeState ? resumeState.wavSegments : null;
+        if(!wavSegments){
+          updateProgressUI('🔄 音檔超過 24MB 或需轉檔，正在切成 10 分鐘標準 WAV 送往 Groq…', 15);
+          wavSegments = await decodeAndSliceToWavSegments(blob, MAX_SEC, 600);
+        }
+        if(!wavSegments || !wavSegments.length){
+          throw new Error('無法在瀏覽器解碼此音檔，請確認檔案未損毀');
+        }
+        const resultsByIdx = resumeState ? resumeState.resultsByIdx : new Array(wavSegments.length).fill('');
+        const startIdx = resumeState ? resumeState.nextIdx : 0;
+
+        for(let i = startIdx; i < wavSegments.length; i++){
+          if(signal.aborted) throw new Error('已手動取消');
+          const seg = wavSegments[i];
+          resumeTask = {
+            blob,
+            options: { replaceExisting, fileName },
+            wavSegments,
+            resultsByIdx,
+            nextIdx: i,
+            initialPrefix,
+            durSec
+          };
+          const segLabel = `第 ${i + 1} / ${wavSegments.length} 段`;
+          const pct = 20 + Math.round(((i + 0.3) / wavSegments.length) * 75);
+          updateProgressUI(`⚡ Groq Whisper 極速聽寫中（${segLabel}：${fmtTime(seg.offsetSec)} ～ ${fmtTime(seg.endSec)}）…`, pct);
+          const segTxt = await requestGroqWhisperChunk(seg.blob, `segment_${i + 1}.wav`, seg.offsetSec, groqKey, l1, signal, segLabel);
+          if(segTxt){
+            updateProgressUI(`🎭 正在標記發言者【甲】【乙】【丙】【丁】（${segLabel}）…`, Math.min(95, pct + 8));
+            resultsByIdx[i] = await labelSpeakersWithGroqLlama(segTxt, groqKey, signal);
+            box.value = initialPrefix + resultsByIdx.filter(Boolean).join('\n') + '\n';
+            committed = box.value;
+            cur().tx = box.value;
+            updateWordCount();
+            save();
+            box.scrollTop = box.scrollHeight;
+          }
+          resumeTask.nextIdx = i + 1;
+        }
+        if(!resultsByIdx.join('').trim()){
+          throw new Error('Groq 未回傳文字，請確認音檔是否有清晰說話聲');
+        }
+      }
+
+      if(overLimitWarning){
+        box.value += `\n⚠️【系統提示】：此音檔已超過單次 3 小時上限，超出部分尚未轉出，請分割後再上傳！\n`;
+        committed = box.value;
+        cur().tx = box.value;
+        updateWordCount();
+        save();
+      }
+      finishProgressUI(true, '⚡ Groq Whisper 極速聽寫完成！已自動標記精準 [分:秒] 時間戳記');
+      toast('⚡ Groq Whisper 極速聽寫完成！可以直接按下方生成會議紀錄囉');
+      return;
+    }
+    // ===================================================================================================
+
+    let langInstruction = '請完全依照錄音中實際說話的語言逐字聽寫（講英文就記英文、講中文就用繁體中文、講日文就記日文，若為多語夾雜請原樣保留，絕對不要翻譯成其他語言）。';
     if(isTaiwanese){
       langInstruction =
         '這是一段台灣閩南語（台語）或「國台語夾雜（Code-switching）」的真實對話錄音。\n' +
@@ -912,132 +1401,251 @@ async function transcribeAudioWithGemini(blob, options = {}){
 
     const basePrompt =
       `${langInstruction}\n` +
-      `請在每一句開頭標上時間戳記 [分:秒] 與說話者代號【甲】、【乙】、【丙】、【丁】（例如：[00:05] 【甲】：你好）。只輸出逐字稿文字本身，不要加任何開場白或結語。`;
+      `請在每一句開頭標上時間戳記 [分:秒] 與說話者代號：第 1～10 人依十天干【甲】【乙】【丙】【丁】【戊】【己】【庚】【辛】【壬】【癸】，第 11～22 人接十二地支【子】【丑】【寅】【卯】【辰】【巳】【午】【未】【申】【酉】【戌】【亥】（例如：[00:05] 【甲】：你好）。只輸出逐字稿文字本身，不要加任何開場白或結語。`;
 
-    // 恢復省下八分鐘的極速模型順序（台語優先 2.5-flash，一般優先 2.5-flash-lite）
+    // 極速模型順序（台語優先 2.5-flash，一般優先 2.5-flash-lite）
     const modelPriority = isTaiwanese
       ? ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest']
       : ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
 
-    // 極速直連：12 秒內沒收到第一個字就立刻秒切下一顆模型，絕不空等
-    async function requestGeminiContent(promptStr, mediaPart, onStreamChunk){
+    // 依音檔長度動態計算首字超時保險絲，避免長音檔還在 Prefill 就被強制掐死
+    const firstByteTimeoutMs = calcFirstByteTimeoutMs(durSec, blob.size);
+    const firstByteTimeoutSec = Math.round(firstByteTimeoutMs / 1000);
+
+    async function requestGeminiContent(promptStr, mediaPart, onStreamChunk, segLabel = ''){
+      // 自動退避重試機制：GAS 後台內部已有 3 輪重試，前端僅多補 1 次（10s）避免過度疊加空等；直連模式保留 2 次（8s, 20s）
+      const backoffSec = apiKey ? [8, 20] : [10];
+
       if(!apiKey){
         if(!mediaPart.inline_data) throw new Error('長音檔請先於右上角填入 API Key');
-        const gasResp = await fetch(GAS_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          signal,
-          body: JSON.stringify({
-            action: 'transcribe',
-            audioBase64: mediaPart.inline_data.data,
-            mimeType: mediaPart.inline_data.mime_type,
-            prompt: promptStr,
-            isTaiwanese
-          })
-        });
-        const gasData = await gasResp.json();
-        if(gasData.error) throw new Error(gasData.error);
-        return (gasData.transcript || gasData.text || '').trim();
-      }
-
-      let lastErr = '';
-
-      for(const model of modelPriority){
-        if(signal.aborted) throw new Error('已手動取消');
-        const modelCtrl = new AbortController();
-        const onUserAbort = () => modelCtrl.abort();
-        signal.addEventListener('abort', onUserAbort, { once: true });
-
-        // 12 秒首字超時保險絲：避免 Google 機房把連線掛著死等
-        let gotFirstByte = false;
-        const firstByteTimer = setTimeout(() => {
-          if(!gotFirstByte) modelCtrl.abort();
-        }, 12000);
-
-        try{
-          const is25Full = (model === 'gemini-2.5-flash');
-          const genCfg = {
-            temperature: 0.1,
-            maxOutputTokens: is25Full ? 65536 : 8192
-          };
-          if(model.includes('2.5')){
-            genCfg.thinkingConfig = { thinkingBudget: 0 };
-          }
-          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: modelCtrl.signal,
-            body: JSON.stringify({
-              contents: [{
-                parts: [
-                  { text: promptStr },
-                  mediaPart
-                ]
-              }],
-              generationConfig: genCfg
-            })
-          });
-          if(!resp.ok){
-            clearTimeout(firstByteTimer);
-            const errJson = await resp.json().catch(()=>({}));
-            lastErr = `${model} (${resp.status}): ${errJson?.error?.message || '忙碌中'}`;
-            continue;
-          }
-
-          const reader = resp.body.getReader();
-          const decoder = new TextDecoder('utf-8');
-          let sseBuffer = '';
-          let fullStreamText = '';
-
-          while(true){
-            const { value, done } = await reader.read();
-            if(done) break;
-            gotFirstByte = true;
-            clearTimeout(firstByteTimer);
-            sseBuffer += decoder.decode(value, { stream: true });
-            const lines = sseBuffer.split('\n');
-            sseBuffer = lines.pop() || '';
-            for(const line of lines){
-              const trimmed = line.trim();
-              if(!trimmed.startsWith('data:')) continue;
-              const jsonStr = trimmed.slice(5).trim();
-              if(!jsonStr || jsonStr === '[DONE]') continue;
-              try{
-                const chunkObj = JSON.parse(jsonStr);
-                const parts = chunkObj?.candidates?.[0]?.content?.parts || [];
-                const piece = parts.filter(p => !p.thought).map(p => p.text || '').join('');
-                if(piece){
-                  fullStreamText += piece;
-                  if(onStreamChunk) onStreamChunk(fullStreamText);
-                }
-              }catch(e){}
-            }
-          }
-          if(fullStreamText.trim()) return fullStreamText.trim();
-          lastErr = `${model}: 回傳內容為空`;
-        }catch(err){
-          clearTimeout(firstByteTimer);
+        let lastGasErr = '';
+        for(let attempt = 0; attempt <= backoffSec.length; attempt++){
           if(signal.aborted) throw new Error('已手動取消');
-          lastErr = gotFirstByte ? err.message : `${model} 回應逾時，已自動切換下一顆模型`;
-        }finally{
-          clearTimeout(firstByteTimer);
-          signal.removeEventListener('abort', onUserAbort);
+          try{
+            const gasResp = await fetch(GAS_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              signal,
+              body: JSON.stringify({
+                action: 'transcribe',
+                audioBase64: mediaPart.inline_data.data,
+                mimeType: mediaPart.inline_data.mime_type,
+                prompt: promptStr,
+                isTaiwanese
+              })
+            });
+            const gasData = await gasResp.json();
+            if(gasData.error) throw new Error(gasData.error);
+            const txt = (gasData.transcript || gasData.text || '').trim();
+            if(txt) return txt;
+            throw new Error('GAS 後台未回傳文字');
+          }catch(err){
+            if(signal.aborted) throw new Error('已手動取消');
+            lastGasErr = err.message || String(err);
+            if(attempt < backoffSec.length && isRetryableServerError(lastGasErr)){
+              const waitS = backoffSec[attempt];
+              updateProgressUI(`⏳ Google 伺服器暫時塞車${segLabel ? `（${segLabel}）` : ''}，${waitS} 秒後自動重試（第 ${attempt + 1}/${backoffSec.length} 次）…`);
+              await sleepWithAbort(waitS * 1000, signal);
+              continue;
+            }
+            throw new Error(lastGasErr);
+          }
         }
+        throw new Error(lastGasErr || 'Google 伺服器持續尖峰忙碌中，請稍後點擊「繼續聽寫」');
       }
 
-      throw new Error(lastErr || 'Google 伺服器目前全線尖峰塞車，請稍後再試');
+      let lastRoundErr = '';
+      for(let attempt = 0; attempt <= backoffSec.length; attempt++){
+        const failReasons = [];
+
+        for(let idx = 0; idx < modelPriority.length; idx++){
+          const model = modelPriority[idx];
+          const nextModel = modelPriority[idx + 1];
+          if(signal.aborted) throw new Error('已手動取消');
+
+          const modelCtrl = new AbortController();
+          const onUserAbort = () => modelCtrl.abort();
+          signal.addEventListener('abort', onUserAbort, { once: true });
+
+          let gotFirstByte = false;
+          let timedOut = false;
+          const firstByteTimer = setTimeout(() => {
+            if(!gotFirstByte){
+              timedOut = true;
+              modelCtrl.abort();
+            }
+          }, firstByteTimeoutMs);
+
+          try{
+            const is25 = model.includes('2.5');
+            const genCfg = {
+              temperature: 0.1,
+              maxOutputTokens: is25 ? 65536 : 8192
+            };
+            if(is25){
+              genCfg.thinkingConfig = { thinkingBudget: 0 };
+            }
+            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: modelCtrl.signal,
+              body: JSON.stringify({
+                contents: [{
+                  parts: [
+                    { text: promptStr },
+                    mediaPart
+                  ]
+                }],
+                generationConfig: genCfg
+              })
+            });
+            if(!resp.ok){
+              clearTimeout(firstByteTimer);
+              const errJson = await resp.json().catch(()=>({}));
+              const reason = `${model} (${resp.status}: ${errJson?.error?.message || '忙碌中'})`;
+              failReasons.push(reason);
+              if(nextModel){
+                updateProgressUI(`⏳ ${model} 忙碌中（${resp.status}），自動切換 ${nextModel} 繼續聽寫…`);
+              }
+              continue;
+            }
+
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let sseBuffer = '';
+            let fullStreamText = '';
+
+            while(true){
+              const { value, done } = await reader.read();
+              if(done) break;
+              gotFirstByte = true;
+              clearTimeout(firstByteTimer);
+              sseBuffer += decoder.decode(value, { stream: true });
+              const lines = sseBuffer.split('\n');
+              sseBuffer = lines.pop() || '';
+              for(const line of lines){
+                const trimmed = line.trim();
+                if(!trimmed.startsWith('data:')) continue;
+                const jsonStr = trimmed.slice(5).trim();
+                if(!jsonStr || jsonStr === '[DONE]') continue;
+                try{
+                  const chunkObj = JSON.parse(jsonStr);
+                  const parts = chunkObj?.candidates?.[0]?.content?.parts || [];
+                  const piece = parts.filter(p => !p.thought).map(p => p.text || '').join('');
+                  if(piece){
+                    fullStreamText += piece;
+                    if(onStreamChunk) onStreamChunk(fullStreamText);
+                  }
+                }catch(e){}
+              }
+            }
+            if(fullStreamText.trim()) return fullStreamText.trim();
+            failReasons.push(`${model} (回傳空白)`);
+            if(nextModel){
+              updateProgressUI(`⏳ ${model} 未回傳內容，自動切換 ${nextModel} 重試…`);
+            }
+          }catch(err){
+            clearTimeout(firstByteTimer);
+            if(signal.aborted) throw new Error('已手動取消');
+            const reason = timedOut
+              ? `${model} 超過 ${firstByteTimeoutSec} 秒未回應`
+              : `${model} (${err.message || '連線異常'})`;
+            failReasons.push(reason);
+            if(nextModel){
+              updateProgressUI(`⏳ ${reason}，自動切換 ${nextModel} 繼續聽寫…`);
+            }
+          }finally{
+            clearTimeout(firstByteTimer);
+            signal.removeEventListener('abort', onUserAbort);
+          }
+        }
+
+        lastRoundErr = failReasons[failReasons.length - 1] || '伺服器忙碌中';
+        if(attempt < backoffSec.length && isRetryableServerError(lastRoundErr)){
+          const waitS = backoffSec[attempt];
+          updateProgressUI(`⏳ Google 免費額度暫時尖峰塞車${segLabel ? `（${segLabel}）` : ''}，${waitS} 秒後自動重試（第 ${attempt + 1}/${backoffSec.length} 次）…`);
+          await sleepWithAbort(waitS * 1000, signal);
+          continue;
+        }
+        break;
+      }
+
+      throw new Error(`所有備援模型皆無法完成聽寫（${lastRoundErr || '伺服器忙碌中'}），請稍後點擊「繼續聽寫」`);
     }
 
     const box = $('#tx');
-    const initialPrefix = (replaceExisting || !box.value.trim()) ? '' : (box.value.trimEnd() + '\n\n');
+    const initialPrefix = resumeState
+      ? resumeState.initialPrefix
+      : ((replaceExisting || !box.value.trim()) ? '' : (box.value.trimEnd() + '\n\n'));
     const safeMime = getSafeAudioMime(blob, fileName);
     const effectiveDur = durSec > 0 ? Math.min(durSec, MAX_SEC) : 0;
+    const isM4aLike = (safeMime === 'audio/mp4' || /\.(m4a|mp4|aac)$/i.test(fileName || ''));
 
-    // 決策路徑：
-    // 路徑 A：有填 API Key 且音檔較長（> 6 分鐘）或檔案較大（> 14MB）
-    if(apiKey && (effectiveDur > 360 || blob.size > 14 * 1024 * 1024)){
+    // 優先路徑（極速且 100% 相容）：手機 .m4a / 長音檔（<= 150MB）先在瀏覽器轉為 16kHz 單聲道標準 WAV 並智慧切段
+    // GAS 路線使用每段 4 分鐘（約 7.3MB，減輕 GAS 傳輸負擔）；直連 API Key 使用每段 5 分鐘（約 9.1MB）
+    let wavSegments = resumeState ? resumeState.wavSegments : null;
+    if(!wavSegments && blob.size <= 150 * 1024 * 1024 && (isM4aLike || effectiveDur > 360 || blob.size > 14 * 1024 * 1024)){
+      updateProgressUI('🔄 正在將音檔轉為標準語音格式並智慧分段（解決 .m4a 相容性並加速聽寫）…', 12);
+      wavSegments = await decodeAndSliceToWavSegments(blob, MAX_SEC, apiKey ? 300 : 240);
+    }
+
+    if(wavSegments && wavSegments.length){
+      const resultsByIdx = resumeState ? resumeState.resultsByIdx : new Array(wavSegments.length).fill('');
+      const startIdx = resumeState ? resumeState.nextIdx : 0;
+      for(let i = startIdx; i < wavSegments.length; i++){
+        if(signal.aborted) throw new Error('已手動取消');
+        const seg = wavSegments[i];
+        // 先儲存斷點進度，萬一這段失敗可以直接按「從第 X 段繼續」
+        resumeTask = {
+          blob,
+          options: { replaceExisting, fileName },
+          wavSegments,
+          resultsByIdx,
+          nextIdx: i,
+          initialPrefix,
+          durSec
+        };
+        const segLabel = `第 ${i + 1} / ${wavSegments.length} 段`;
+        const pct = 18 + Math.round(((i + 0.3) / wavSegments.length) * 78);
+        if(wavSegments.length > 1){
+          updateProgressUI(`⚡ AI 正在即時聽寫（${segLabel}：${fmtTime(seg.offsetSec)} ～ ${fmtTime(seg.endSec)}）…`, pct);
+        } else {
+          updateProgressUI(isTaiwanese ? '⚡ 台語智能模型正在即時聽辨原音…' : '⚡ AI 正在即時聽寫並辨別發言者…', 45);
+        }
+        const base64Audio = await blobToBase64(seg.blob);
+        const segRaw = await requestGeminiContent(
+          `${basePrompt}\n請從頭到尾完整聽寫這段音訊，時間戳記請從 [00:00] 開始標記。`,
+          { inline_data: { mime_type: 'audio/wav', data: base64Audio } },
+          liveText => {
+            const shiftedLive = shiftTranscriptTimestamps(liveText, seg.offsetSec);
+            const prevTxt = resultsByIdx.slice(0, i).filter(Boolean).join('\n');
+            box.value = initialPrefix + (prevTxt ? prevTxt + '\n' : '') + shiftedLive;
+            cur().tx = box.value;
+            updateWordCount();
+            box.scrollTop = box.scrollHeight;
+          },
+          segLabel
+        );
+        if(segRaw){
+          const shifted = shiftTranscriptTimestamps(segRaw, seg.offsetSec);
+          resultsByIdx[i] = ensureSpeakerLabels(shifted);
+          box.value = initialPrefix + resultsByIdx.filter(Boolean).join('\n') + '\n';
+          committed = box.value;
+          cur().tx = box.value;
+          updateWordCount();
+          save();
+          box.scrollTop = box.scrollHeight;
+        }
+        resumeTask.nextIdx = i + 1;
+      }
+
+      if(!resultsByIdx.join('').trim()){
+        throw new Error('AI 未回傳文字，請確認音檔是否有清晰說話聲');
+      }
+    } else if(apiKey && (effectiveDur > 360 || blob.size > 14 * 1024 * 1024)){
+      // 備援路徑 A：超大檔案（> 150MB）或瀏覽器無法解碼時，走 Google Files API 原生上傳
       updateProgressUI('☁️ 正在透過加密通道高速傳送原生音檔（免轉檔、用完即焚）…', 15);
-      const fileObj = await uploadLargeAudioViaFilesAPI(blob, apiKey, fileName || 'meeting_audio');
+      const fileObj = await uploadLargeAudioViaFilesAPI(blob, apiKey, fileName || 'meeting_audio', signal);
       uploadedCloudFileName = fileObj.name;
       const filePart = { file_data: { mime_type: fileObj.mimeType || safeMime, file_uri: fileObj.uri } };
 
@@ -1055,7 +1663,7 @@ async function transcribeAudioWithGemini(blob, options = {}){
 
         const pct = 25 + Math.round(((w + 0.3) / totalWindows) * 70);
         if(totalWindows > 1){
-          updateProgressUI(`⚡ AI 正在即時聽寫（第 ${w + 1} / ${totalWindows} 段：${fmtTime(startSec)} ～ ${fmtTime(endSec)}）…`, pct);
+          updateProgressUI(`⚡ AI 正在即時聽寫（第 ${w + 1} / ${totalWindows} 段：${fmtTime(startSec)} ～ ${fmtTime(endSec)}，長音檔首字分析約需 30～60 秒）…`, pct);
         } else {
           updateProgressUI('⚡ AI 正在即時聽寫並辨別發言者…', 45);
         }
@@ -1157,6 +1765,7 @@ function handleExternalAudioFile(file){
     return toast('⚠️ 檔案超過 2GB 上限，請先分割音檔再上傳');
   }
   lastAudioBlob = file;
+  lastAudioName = file.name || '匯入錄音鐵證.webm';
   if(audioUrl) URL.revokeObjectURL(audioUrl);
   audioUrl = URL.createObjectURL(file);
   $('#aud').src = audioUrl;
@@ -1172,6 +1781,12 @@ function handleExternalAudioFile(file){
 
 const dz = $('#dz');
 const upf = $('#upf');
+if($('#retrans')){
+  $('#retrans').onclick = () => {
+    if(!lastAudioBlob) return toast('目前沒有已載入的音檔，請先錄音或上傳音檔');
+    transcribeAudioWithGemini(lastAudioBlob, { replaceExisting: true, fileName: lastAudioName });
+  };
+}
 if(dz && upf){
   dz.onclick = () => upf.click();
   dz.onkeydown = e => { if(e.key === 'Enter' || e.key === ' ') { e.preventDefault(); upf.click(); } };
@@ -1262,6 +1877,7 @@ $('#rb').onclick=async ()=>{
         cur().recCreatedAt = dt.readable;
         save();
         const finalFileName = `${titleStr}_錄音鐵證_${dt.fileTag}.${ext}`;
+        lastAudioName = finalFileName;
         dla.download = finalFileName;
         $('#evid').classList.add('on');
 
@@ -1432,20 +2048,29 @@ $('#gen').onclick=async ()=>{
   const recTimeStr = m.recCreatedAt || getFileDateTime().readable;
 
   try {
-    const p = `請以${$('#l2').value}為我撰寫一份條理分明的專業會議紀錄（若選擇台語口吻，請使用道地生動且帶點幽默感的台灣閩南語漢字撰寫，保留專業結構但語氣貼近台灣職場實況）。\n` +
+    const targetLangVal = $('#l2').value;
+    const isSameLang = (targetLangVal === 'same');
+    const langLead = isSameLang
+      ? `請完全使用下方「會議逐字稿」中實際說話的主要語言（Same language as spoken in the transcript；若對話本身是中英夾雜或雙語，請維持原語言風格與專有名詞，不要翻譯成其他語言）為我撰寫一份條理分明的專業會議紀錄。`
+      : `請以${targetLangVal}為我撰寫一份條理分明的專業會議紀錄（若選擇台語口吻，請使用道地生動且帶點幽默感的台灣閩南語漢字撰寫，保留專業結構但語氣貼近台灣職場實況）。`;
+    const p = `${langLead}\n` +
       `會議主題：${m.title || '未命名會議'}\n` +
       `會議時間：${tf(m.time)}\n` +
       `錄音建檔時間：${recTimeStr}\n` +
       `出席人員：${attendeeLine}\n\n` +
       `嚴格要求：\n` +
-      `1. 僅根據下方「會議逐字稿」的真實內容進行摘要、決議事項與待辦清單（Action Items）整理，並明確標出每項待辦事項的「負責苦主／執行人」（若逐字稿有提及具體人名、職稱或發言者代號【甲】【乙】【丙】【丁】請務必點名寫出，沒提及則標註「待指派」）。\n` +
-      `2. 絕對不可以憑空編造或加入任何逐字稿中未提及的人名、事件或額外內容。\n` +
-      `3. 若出席人員為「未指定」，請如實寫「未指定」。\n` +
-      `4. 輸出為純文字格式（勿使用 Markdown 的 ** 粗體符號或 # 標題符號），確保寄送 Email 或複製貼上時版面乾淨整齊。\n\n` +
+      `1. 請在會議紀錄最前面加入「發言者代號推測對照」區塊，根據逐字稿裡的自我介紹、直接呼喚與討論內容，列出每位代號（如【甲】【乙】【丙】…）的身分或角色。嚴格防錯規定：只有在逐字稿原文中「明確被呼喚或自我介紹的人名」才能寫出（請保留原本英文或中文拼寫），絕對不可把產品名、品牌、地點、或上方系統預設出席名單（如打工仔）亂套成發言者名字；若對話沒提到名字，就只寫角色（例如：【甲】：提案方／介紹新產品線）。\n` +
+      `2. 僅根據下方「會議逐字稿」的真實內容進行摘要、決議事項與待辦清單（Action Items）整理，並明確標出每項待辦事項的「負責苦主／執行人」（若逐字稿有提及具體人名、職稱或發言者代號【甲】【乙】【丙】【丁】【戊】【己】…等請務必點名寫出，沒提及則標註「待指派」）。\n` +
+      `3. 絕對不可以憑空編造或加入任何逐字稿中未提及的人名、事件或額外內容。\n` +
+      `4. 若出席人員為「未指定」，請如實寫「未指定」。\n` +
+      `5. 輸出為純文字格式（勿使用 Markdown 的 ** 粗體符號或 # 標題符號），確保寄送 Email 或複製貼上時版面乾淨整齊。\n` +
+      `6. 若你能明確對應出代號與真實姓名，可在整份輸出最後一行單獨加上 [[SPEAKER_MAP:{"甲":"真實姓名"}]]（系統會自動隱藏此行並順便幫逐字稿替換人名；若不確定則省略此行）。\n\n` +
       `會議逐字稿：\n${m.tx}`;
 
     syncApiKeyInput();
+    syncGroqKeyInput();
     const customKey = getCleanApiKey();
+    const groqKey = getCleanGroqKey();
     const payload = {
       action: 'generate',
       transcript: p,
@@ -1453,12 +2078,15 @@ $('#gen').onclick=async ()=>{
     };
     if (customKey) payload.customKey = customKey;
     let outText = '';
+    let lastGeminiErr = '';
+    let lastGroqErr = '';
 
-    // 若已填入 API Key，優先由前端走 SSE 即時串流通道；若失敗則自動無感退回走前端直連或 GAS 後台保底
+    // 第一順位（最聰明）：若已填 Gemini Key，優先由前端走 Gemini SSE 即時串流
     if (customKey) {
-      const fastModels = ['gemini-2.5-flash-lite', 'gemini-2.0-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
+      const fastModels = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
       for (const modelName of fastModels) {
         try {
+          b.textContent = `✨ Gemini 整理中（${modelName}）…`;
           const genCfg = { temperature: 0.2, maxOutputTokens: 8192 };
           if (modelName.includes('2.5')) genCfg.thinkingConfig = { thinkingBudget: 0 };
           const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse&key=${encodeURIComponent(customKey)}`, {
@@ -1469,7 +2097,11 @@ $('#gen').onclick=async ()=>{
               generationConfig: genCfg
             })
           });
-          if (!resp.ok) continue;
+          if (!resp.ok) {
+            const ej = await resp.json().catch(() => ({}));
+            lastGeminiErr = `${modelName} (${resp.status}): ${ej?.error?.message || '忙碌中'}`;
+            continue;
+          }
 
           const reader = resp.body.getReader();
           const decoder = new TextDecoder('utf-8');
@@ -1502,10 +2134,11 @@ $('#gen').onclick=async ()=>{
             outText = liveAcc.trim();
             break;
           }
-        } catch (err) {}
+        } catch (err) {
+          lastGeminiErr = err.message || String(err);
+        }
       }
 
-      // 第二層保險：若瀏覽器環境擋掉 SSE 串流，改用標準 generateContent 前端直連（依然幾秒內極速完成）
       if (!outText) {
         for (const modelName of fastModels) {
           try {
@@ -1532,16 +2165,165 @@ $('#gen').onclick=async ()=>{
       }
     }
 
-    // 第三層保險：若前端直連均未成功或未填 API Key，自動退回走 GAS 後台預設共用線路保底
+    // 第二順位（Gemini 後台）：未填 Gemini Key 或前端直連失敗時，優先走 GAS 後台 Gemini（35 秒快速逾時，失敗自動無縫切換 Groq 備援）
     if (!outText) {
-      const resp = await fetch(GAS_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload)
-      });
-      const data = await resp.json();
-      if (data.error) throw new Error(data.error);
-      outText = data.minutes || '';
+      b.textContent = '✨ Gemini（GAS 後台）整理中…';
+      const gasCtrl = new AbortController();
+      const gasTimer = setTimeout(() => gasCtrl.abort(), 35000);
+      try {
+        const resp = await fetch(GAS_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          signal: gasCtrl.signal,
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (data.error) throw new Error(data.error);
+        outText = (data.minutes || '').trim();
+      } catch (gasErr) {
+        lastGeminiErr = gasCtrl.signal.aborted
+          ? 'Gemini (GAS) 超過 35 秒未回應'
+          : (gasErr.message || String(gasErr));
+        console.warn('Gemini GAS 失敗，準備切換 Groq 備援:', lastGeminiErr);
+      } finally {
+        clearTimeout(gasTimer);
+      }
+    }
+
+    // 第三順位（Groq 極速備援）：當 Gemini 額度用完或塞車時，自動無縫改由 Groq 接手產出會議紀錄！
+    if (!outText && groqKey) {
+      if (groqKey.includes('...') || !groqKey.startsWith('gsk_')) {
+        throw new Error(`Gemini 暫時無法使用（${lastGeminiErr}），且右上角 Groq Key 格式不正確（應為完整 gsk_ 金鑰）`);
+      }
+      const groqTextModels = (await getAvailableGroqTextModels(groqKey)).slice(0, 6);
+      const streamGroqPrompt = async (promptText) => {
+        for (const gModel of groqTextModels) {
+          try {
+            b.textContent = `⚡ Gemini 忙碌，自動改由 Groq 備援（${gModel.split('/').pop()}）…`;
+            const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${groqKey}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                model: gModel,
+                temperature: 0.2,
+                max_tokens: 2048,
+                stream: true,
+                messages: [{ role: 'user', content: promptText }]
+              })
+            });
+            if (!resp.ok) {
+              const eJson = await resp.json().catch(() => ({}));
+              const eMsg = eJson?.error?.message || `HTTP ${resp.status}`;
+              lastGroqErr = `Groq ${gModel.split('/').pop()} (${resp.status}): ${eMsg}`;
+              console.warn(lastGroqErr);
+              if (resp.status === 401) {
+                throw new Error('Groq API Key 無效或已被刪除，請到 Groq 後台按 + Create API Key 重新建立一把貼上');
+              }
+              continue;
+            }
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let sseBuf = '';
+            let liveAcc = '';
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              sseBuf += decoder.decode(value, { stream: true });
+              const lines = sseBuf.split('\n');
+              sseBuf = lines.pop() || '';
+              for (const line of lines) {
+                const trimmed = line.trim();
+                if (!trimmed.startsWith('data:')) continue;
+                const jsonStr = trimmed.slice(5).trim();
+                if (!jsonStr || jsonStr === '[DONE]') continue;
+                try {
+                  const obj = JSON.parse(jsonStr);
+                  const piece = obj?.choices?.[0]?.delta?.content || '';
+                  if (piece) {
+                    liveAcc += piece;
+                    $('#mn').value = liveAcc;
+                    $('#mn').scrollTop = $('#mn').scrollHeight;
+                  }
+                } catch (e) {}
+              }
+            }
+            if (liveAcc.trim()) return liveAcc.trim();
+          } catch (err) {
+            if (/無效/.test(err.message || '')) throw err;
+            console.warn(`Groq ${gModel} error:`, err);
+          }
+        }
+        return '';
+      };
+
+      outText = await streamGroqPrompt(p);
+
+      if (!outText && m.tx.length > 3500) {
+        try {
+          const chunkLen = 3500;
+          const chunks = [];
+          for (let pos = 0; pos < m.tx.length; pos += chunkLen) {
+            chunks.push(m.tx.slice(pos, pos + chunkLen));
+          }
+          const partSummaries = [];
+          for (let ci = 0; ci < chunks.length; ci++) {
+            b.textContent = `⚡ Groq 備援分段濃縮中（第 ${ci + 1}/${chunks.length} 段）…`;
+            let partTxt = '';
+            for (const gModel of groqTextModels) {
+              const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${groqKey}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  model: gModel,
+                  temperature: 0.1,
+                  max_tokens: 550,
+                  messages: [{
+                    role: 'user',
+                    content: `請精簡摘錄以下會議逐字稿（第 ${ci + 1}/${chunks.length} 段）的關鍵討論、決議與待辦事項。若原文中有明確自我介紹或直接呼喚的真實人名（保留原拼寫）請一併列出，切勿憑空猜測或把品牌／物品誤當成人名：\n\n${chunks[ci]}`
+                  }]
+                })
+              });
+              if (!resp.ok) continue;
+              const d = await resp.json();
+              partTxt = (d?.choices?.[0]?.message?.content || '').trim();
+              if (partTxt) break;
+            }
+            if (partTxt) partSummaries.push(`--- 第 ${ci + 1} 段重點 ---\n${partTxt}`);
+            if (ci < chunks.length - 1) await new Promise(r => setTimeout(r, 800));
+          }
+          if (partSummaries.length) {
+            const mergedPrompt = p.replace(`會議逐字稿：\n${m.tx}`, `會議逐字稿分段重點：\n${partSummaries.join('\n\n')}`);
+            outText = await streamGroqPrompt(mergedPrompt);
+          }
+        } catch (chunkErr) {
+          console.warn('Groq 分段濃縮略過:', chunkErr);
+        }
+      }
+    }
+
+    if (!outText) {
+      throw new Error(
+        lastGroqErr
+          ? `Gemini 失敗（${lastGeminiErr || '忙碌中'}）；備援 Groq 也失敗：${lastGroqErr}`
+          : (lastGeminiErr || 'AI 伺服器暫時忙碌中，請稍後再試')
+      );
+    }
+
+    // 解析並移除會議紀錄尾端的系統人物標籤，自動將辨識出的人名回填到逐字稿！
+    let speakerMap = null;
+    let speakerNames = [];
+    const mapMatch = outText.match(/\[\[SPEAKER_MAP:(\{[\s\S]*?\})\]\]/);
+    if(mapMatch){
+      try{ speakerMap = JSON.parse(mapMatch[1]); }catch(e){}
+      outText = outText.replace(mapMatch[0], '').trim();
+    }
+    const namesMatch = outText.match(/\[\[SPEAKER_NAMES:(\[[\s\S]*?\])\]\]/);
+    if(namesMatch){
+      try{ speakerNames = JSON.parse(namesMatch[1]); }catch(e){}
+      outText = outText.replace(namesMatch[0], '').trim();
     }
 
     if(!outText.includes('錄音建檔時間')){
@@ -1551,7 +2333,34 @@ $('#gen').onclick=async ()=>{
     m.min = outText;
     $('#mn').value = m.min;
     save();
-    toast('甩鍋生死簿已煉成！');
+
+    // 自動回填人名至逐字稿：
+    let backfilled = false;
+    if(speakerMap && typeof speakerMap === 'object'){
+      let updatedTx = m.tx;
+      const applied = [];
+      for(const [code, realName] of Object.entries(speakerMap)){
+        const cleanCode = String(code || '').replace(/[【】]/g, '').trim();
+        const cleanName = String(realName || '').replace(/[【】]/g, '').trim();
+        if(cleanCode && cleanName && cleanCode !== cleanName && updatedTx.includes(`【${cleanCode}】`)){
+          updatedTx = updatedTx.split(`【${cleanCode}】`).join(`【${cleanName}】`);
+          applied.push(`${cleanCode}➔${cleanName}`);
+        }
+      }
+      if(applied.length){
+        m.tx = updatedTx;
+        $('#tx').value = updatedTx;
+        committed = updatedTx;
+        updateWordCount();
+        save();
+        backfilled = true;
+        toast(`甩鍋生死簿已煉成！並已自動將人名回填至逐字稿（${applied.join('、')}）`);
+      }
+    }
+
+    if(!backfilled){
+      toast('甩鍋生死簿已煉成！已於開頭附上【發言者代號推測對照】');
+    }
   }catch(e){
     console.error(e);
     toast('整理失敗：' + e.message);
