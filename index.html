@@ -869,7 +869,7 @@ function finishProgressUI(success = true, finalMsg = ''){
   if(success){
     resumeTask = null;
     if($('#presume')) $('#presume').style.display = 'none';
-    if(ptxt) ptxt.textContent = finalMsg || '✅ 聽寫與發言者標記完成！';
+    if(ptxt) ptxt.textContent = finalMsg || '✅ 聽寫完成！';
     if(ppct) ppct.textContent = '100%';
     if(pfill) pfill.style.width = '100%';
     setTimeout(()=> {
@@ -916,34 +916,6 @@ if($('#pcancel')){
       }
     }
   };
-}
-
-// 確保每一行逐字稿都有【甲】…【癸】＋【子】…【亥】發言者代號的保底格式化器
-function ensureSpeakerLabels(rawText){
-  if(!rawText) return '';
-  const speakers = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛', '壬', '癸', '子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
-  let spkIdx = 0;
-  const lines = rawText.split('\n');
-  return lines.map(line => {
-    const trimmed = line.trim();
-    if(!trimmed || trimmed.startsWith('⚠️')) return line;
-    if(/【[^】]{1,24}】|说话者|說話者|Speaker/i.test(trimmed)){
-      return trimmed;
-    }
-    const m = trimmed.match(/^(\[(?:\d{1,2}:)?\d{2}:\d{2}\])\s*(.*)$/);
-    if(m){
-      const ts = m[1];
-      let content = m[2].replace(/^[:：\-—\s]+/, '');
-      const spkMatch = content.match(/^([甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥])[:：]\s*(.*)$/);
-      if(spkMatch){
-        return `${ts} 【${spkMatch[1]}】：${spkMatch[2]}`;
-      }
-      const spk = speakers[spkIdx % 2];
-      if(/[？?！!。]$/.test(content)) spkIdx++;
-      return `${ts} 【${spk}】：${content}`;
-    }
-    return line;
-  }).join('\n');
 }
 
 async function uploadLargeAudioViaFilesAPI(blob, apiKey, displayName, signal){
@@ -1121,122 +1093,6 @@ async function getAvailableGroqTextModels(groqKey){
   return ['llama-3.3-70b-versatile', 'meta-llama/llama-4-scout-17b-16e-instruct', 'qwen/qwen3-32b', 'openai/gpt-oss-120b'];
 }
 
-// 透過 Groq Llama 兩階段辨識說話者：先全域掃描人數與真實姓名（沒提到名字則依十天干＋十二地支編號），再一致地標記每一行
-async function labelSpeakersWithGroqLlama(rawText, groqKey, signal, onProgress, presetRoster = ''){
-  if(!rawText || !rawText.trim()) return rawText;
-  const allLines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
-  if(!allLines.length) return rawText;
-  const llamaModels = (await getAvailableGroqTextModels(groqKey)).slice(0, 4);
-
-  // Step 1：若未傳入已知人物表，先全域掃描這場會議有幾個人、對話中有提到哪些真實人名／稱呼
-  let rosterHint = (presetRoster || '').trim();
-  if(!rosterHint){
-  try{
-    if(onProgress) onProgress('🔍 正在全域分析會議人數與人名…', 15);
-    // 取前中後抽樣（最多約 12000 字）讓模型掌握整場會議的人物名單
-    const sampleText = rawText.length > 12000
-      ? (rawText.slice(0, 5000) + '\n...\n' + rawText.slice(Math.floor(rawText.length / 2) - 2000, Math.floor(rawText.length / 2) + 2000) + '\n...\n' + rawText.slice(-3000))
-      : rawText;
-    for(const model of llamaModels){
-      const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${groqKey}`, 'Content-Type': 'application/json' },
-        signal,
-        body: JSON.stringify({
-          model,
-          temperature: 0.1,
-          messages: [
-            {
-              role: 'system',
-              content:
-                '請快速分析這份會議逐字稿中總共有幾位實際發言者，並找出對話中明確提到的真實姓名或稱呼（不要把只是被討論到的第三人當成發言者）。\n' +
-                '請輸出簡短的一行「發言者清單」，規則：\n' +
-                '- 有明確姓名或稱呼者直接用名字，例如：【Alex】、【Sarah】\n' +
-                '- 不知道名字的發言者依序用十天干【甲】【乙】【丙】【丁】【戊】【己】【庚】【辛】【壬】【癸】、第 11～22 人接十二地支【子】【丑】【寅】【卯】【辰】【巳】【午】【未】【申】【酉】【戌】【亥】。\n' +
-                '只輸出清單本身與簡短角色特徵（50字以內），不要多餘說明。'
-            },
-            { role: 'user', content: sampleText }
-          ]
-        })
-      });
-      if(!resp.ok) continue;
-      const data = await resp.json();
-      const rTxt = (data?.choices?.[0]?.message?.content || '').trim();
-      if(rTxt){
-        rosterHint = rTxt;
-        break;
-      }
-    }
-  }catch(e){
-    if(signal && signal.aborted) throw new Error('已手動取消');
-  }
-  }
-
-  // Step 2：帶著同一份人物表分批標記每一行（保留原始時間戳記與原語言文字）
-  const BATCH_SIZE = 60;
-  const totalBatches = Math.ceil(allLines.length / BATCH_SIZE);
-  const outBatches = [];
-
-  for(let b = 0; b < totalBatches; b++){
-    if(signal && signal.aborted) throw new Error('已手動取消');
-    if(b > 0) await new Promise(r => setTimeout(r, 350));
-    const batchLines = allLines.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
-    const batchStr = batchLines.join('\n');
-    if(onProgress){
-      const pct = 20 + Math.round(((b + 0.3) / totalBatches) * 75);
-      onProgress(`🎭 正在標記說話者人名／代號（第 ${b + 1} / ${totalBatches} 批）…`, pct);
-    }
-    let labeled = '';
-
-    for(const model of llamaModels){
-      try{
-        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${groqKey}`,
-            'Content-Type': 'application/json'
-          },
-          signal,
-          body: JSON.stringify({
-            model,
-            temperature: 0.1,
-            messages: [
-              {
-                role: 'system',
-                content:
-                  '你是一位專業會議逐字稿整理員。請根據對話脈絡為每一行加上一致的說話者標籤。\n' +
-                  (rosterHint ? `【本場會議已知人物與背景】：\n${rosterHint}\n` : '') +
-                  '規則：\n' +
-                  '1. 若上方「已知人物與背景」或對話中已經有明確人名／稱呼（例如 Alex、Sarah、王經理），請**優先直接使用【真實姓名／稱呼】**（例如：[14:04] 【Alex】：what I mentioned...），不要退回寫【甲】【乙】！只有在真的無法判斷是哪位已知人物、或出現名單以外的未知發言者時，才依序使用十天干【甲】【乙】【丙】【丁】【戊】【己】【庚】【辛】【壬】【癸】、第 11～22 人用十二地支【子】【丑】【寅】【卯】【辰】【巳】【午】【未】【申】【酉】【戌】【亥】。\n' +
-                  '2. 絕對不可翻譯、改寫、刪減或合併任何一行，必須完整保留每一行的原始 [分:秒] 時間戳記與原語言文字。\n' +
-                  '3. 只輸出標記後的逐字稿，不要加任何說明文字。'
-              },
-              { role: 'user', content: batchStr }
-            ]
-          })
-        });
-        if(resp.status === 429){
-          await new Promise(r => setTimeout(r, 2500));
-          continue;
-        }
-        if(!resp.ok) continue;
-        const data = await resp.json();
-        const txt = (data?.choices?.[0]?.message?.content || '').trim();
-        const outLines = txt.split('\n').map(l => l.trim()).filter(Boolean);
-        if(outLines.length >= Math.floor(batchLines.length * 0.75)){
-          labeled = ensureSpeakerLabels(txt);
-          break;
-        }
-      }catch(e){
-        if(signal && signal.aborted) throw new Error('已手動取消');
-      }
-    }
-
-    outBatches.push(labeled || ensureSpeakerLabels(batchStr));
-  }
-  return outBatches.join('\n');
-}
-
 async function transcribeAudioWithGemini(blob, options = {}){
   const { replaceExisting = false, fileName = '', resumeState = null } = options;
   syncApiKeyInput();
@@ -1266,7 +1122,7 @@ async function transcribeAudioWithGemini(blob, options = {}){
       ? `▶ 正在從第 ${resumeState.nextIdx + 1} / ${resumeState.wavSegments.length} 段繼續聽寫…`
       : (groqKey
           ? '⚡ 啟動 Groq Whisper 極速聽寫通道…'
-          : (isFormal ? '🤖 音檔就緒！AI 正在進行語音辨識與發言者標記…' : '🤖 音檔就緒！AI 正在認領是誰在講幹話…')),
+          : (isFormal ? '🤖 音檔就緒！AI 正在進行語音辨識…' : '🤖 音檔就緒！AI 正在聽寫錄音內容…')),
     estTotalSec
   );
 
@@ -1306,13 +1162,7 @@ async function transcribeAudioWithGemini(blob, options = {}){
           updateProgressUI('⚡ 正在透過 Groq Whisper 極速轉錄整段音檔（約 10～25 秒）…', 35);
           const directText = await requestGroqWhisperChunk(blob, fileName || 'meeting.m4a', 0, groqKey, l1, signal);
           if(directText){
-            // 先即時顯示逐字稿，再快速用 Groq Llama 依對話脈絡補上【甲】【乙】【丙】【丁】
             box.value = initialPrefix + directText + '\n';
-            cur().tx = box.value;
-            updateWordCount();
-            updateProgressUI('🎭 正在依對話脈絡標記【甲】【乙】【丙】【丁】發言者代號…', 82);
-            const labeledDirect = await labelSpeakersWithGroqLlama(directText, groqKey, signal);
-            box.value = initialPrefix + labeledDirect + '\n';
             committed = box.value;
             cur().tx = box.value;
             updateWordCount();
@@ -1355,8 +1205,7 @@ async function transcribeAudioWithGemini(blob, options = {}){
           updateProgressUI(`⚡ Groq Whisper 極速聽寫中（${segLabel}：${fmtTime(seg.offsetSec)} ～ ${fmtTime(seg.endSec)}）…`, pct);
           const segTxt = await requestGroqWhisperChunk(seg.blob, `segment_${i + 1}.wav`, seg.offsetSec, groqKey, l1, signal, segLabel);
           if(segTxt){
-            updateProgressUI(`🎭 正在標記發言者【甲】【乙】【丙】【丁】（${segLabel}）…`, Math.min(95, pct + 8));
-            resultsByIdx[i] = await labelSpeakersWithGroqLlama(segTxt, groqKey, signal);
+            resultsByIdx[i] = segTxt;
             box.value = initialPrefix + resultsByIdx.filter(Boolean).join('\n') + '\n';
             committed = box.value;
             cur().tx = box.value;
@@ -1401,7 +1250,7 @@ async function transcribeAudioWithGemini(blob, options = {}){
 
     const basePrompt =
       `${langInstruction}\n` +
-      `請在每一句開頭標上時間戳記 [分:秒] 與說話者代號：第 1～10 人依十天干【甲】【乙】【丙】【丁】【戊】【己】【庚】【辛】【壬】【癸】，第 11～22 人接十二地支【子】【丑】【寅】【卯】【辰】【巳】【午】【未】【申】【酉】【戌】【亥】（例如：[00:05] 【甲】：你好）。只輸出逐字稿文字本身，不要加任何開場白或結語。`;
+      `請在每一句開頭標上時間戳記 [分:秒]（例如：[00:05] 你好）。只輸出逐字稿文字本身，不要加任何開場白、發言者假代號或結語。`;
 
     // 極速模型順序（台語優先 2.5-flash，一般優先 2.5-flash-lite）
     const modelPriority = isTaiwanese
@@ -1628,7 +1477,7 @@ async function transcribeAudioWithGemini(blob, options = {}){
         );
         if(segRaw){
           const shifted = shiftTranscriptTimestamps(segRaw, seg.offsetSec);
-          resultsByIdx[i] = ensureSpeakerLabels(shifted);
+          resultsByIdx[i] = shifted;
           box.value = initialPrefix + resultsByIdx.filter(Boolean).join('\n') + '\n';
           committed = box.value;
           cur().tx = box.value;
@@ -1676,7 +1525,7 @@ async function transcribeAudioWithGemini(blob, options = {}){
           box.scrollTop = box.scrollHeight;
         });
         if(rawSeg){
-          windowResults.push(ensureSpeakerLabels(rawSeg));
+          windowResults.push(rawSeg);
           box.value = initialPrefix + windowResults.join('\n') + '\n';
           committed = box.value;
           cur().tx = box.value;
@@ -1720,7 +1569,7 @@ async function transcribeAudioWithGemini(blob, options = {}){
         );
         if(segRaw){
           const shifted = shiftTranscriptTimestamps(segRaw, segments[i].offsetSec);
-          resultsByIdx[i] = ensureSpeakerLabels(shifted);
+          resultsByIdx[i] = shifted;
           box.value = initialPrefix + resultsByIdx.filter(Boolean).join('\n') + '\n';
           committed = box.value;
           cur().tx = box.value;
@@ -1743,8 +1592,8 @@ async function transcribeAudioWithGemini(blob, options = {}){
       save();
     }
 
-    finishProgressUI(true, isFormal ? '✅ 語音轉錄完成！已自動標記發言者與時間戳記' : '✅ 幹話認領完成！已標記【甲】【乙】發言者與時間戳記');
-    toast('✨ AI 原音聽寫完成！已自動標記【甲】【乙】代號與時間戳記');
+    finishProgressUI(true, isFormal ? '✅ 語音轉錄完成！已自動標記時間戳記' : '✅ 錄音聽寫完成！已自動標記精準時間戳記');
+    toast('✨ AI 原音聽寫完成！已自動標記 [分:秒] 時間戳記');
   }catch(err){
     if(signal.aborted) return;
     console.error('Gemini Audio Transcribe Error:', err);
@@ -2059,12 +1908,10 @@ $('#gen').onclick=async ()=>{
       `錄音建檔時間：${recTimeStr}\n` +
       `出席人員：${attendeeLine}\n\n` +
       `嚴格要求：\n` +
-      `1. 請在會議紀錄最前面加入「發言者代號推測對照」區塊，根據逐字稿裡的自我介紹、直接呼喚與討論內容，列出每位代號（如【甲】【乙】【丙】…）的身分或角色。嚴格防錯規定：只有在逐字稿原文中「明確被呼喚或自我介紹的人名」才能寫出（請保留原本英文或中文拼寫），絕對不可把產品名、品牌、地點、或上方系統預設出席名單（如打工仔）亂套成發言者名字；若對話沒提到名字，就只寫角色（例如：【甲】：提案方／介紹新產品線）。\n` +
-      `2. 僅根據下方「會議逐字稿」的真實內容進行摘要、決議事項與待辦清單（Action Items）整理，並明確標出每項待辦事項的「負責苦主／執行人」（若逐字稿有提及具體人名、職稱或發言者代號【甲】【乙】【丙】【丁】【戊】【己】…等請務必點名寫出，沒提及則標註「待指派」）。\n` +
-      `3. 絕對不可以憑空編造或加入任何逐字稿中未提及的人名、事件或額外內容。\n` +
-      `4. 若出席人員為「未指定」，請如實寫「未指定」。\n` +
-      `5. 輸出為純文字格式（勿使用 Markdown 的 ** 粗體符號或 # 標題符號），確保寄送 Email 或複製貼上時版面乾淨整齊。\n` +
-      `6. 若你能明確對應出代號與真實姓名，可在整份輸出最後一行單獨加上 [[SPEAKER_MAP:{"甲":"真實姓名"}]]（系統會自動隱藏此行並順便幫逐字稿替換人名；若不確定則省略此行）。\n\n` +
+      `1. 僅根據下方「會議逐字稿」的真實內容進行摘要、決議事項與待辦清單（Action Items）整理，並明確標出每項待辦事項的「負責苦主／執行人」（若逐字稿原文有明確提到具體人名或職稱請如實寫出，絕對不可憑空猜測或亂套預設假名；沒提及則標註「待指派」）。\n` +
+      `2. 絕對不可以憑空編造或加入任何逐字稿中未提及的人名、事件或額外內容。\n` +
+      `3. 若出席人員為「未指定」，請如實寫「未指定」。\n` +
+      `4. 輸出為純文字格式（勿使用 Markdown 的 ** 粗體符號或 # 標題符號），確保寄送 Email 或複製貼上時版面乾淨整齊。\n\n` +
       `會議逐字稿：\n${m.tx}`;
 
     syncApiKeyInput();
@@ -2312,20 +2159,6 @@ $('#gen').onclick=async ()=>{
       );
     }
 
-    // 解析並移除會議紀錄尾端的系統人物標籤，自動將辨識出的人名回填到逐字稿！
-    let speakerMap = null;
-    let speakerNames = [];
-    const mapMatch = outText.match(/\[\[SPEAKER_MAP:(\{[\s\S]*?\})\]\]/);
-    if(mapMatch){
-      try{ speakerMap = JSON.parse(mapMatch[1]); }catch(e){}
-      outText = outText.replace(mapMatch[0], '').trim();
-    }
-    const namesMatch = outText.match(/\[\[SPEAKER_NAMES:(\[[\s\S]*?\])\]\]/);
-    if(namesMatch){
-      try{ speakerNames = JSON.parse(namesMatch[1]); }catch(e){}
-      outText = outText.replace(namesMatch[0], '').trim();
-    }
-
     if(!outText.includes('錄音建檔時間')){
       outText = `錄音建檔時間：${recTimeStr}\n` + outText;
     }
@@ -2333,34 +2166,7 @@ $('#gen').onclick=async ()=>{
     m.min = outText;
     $('#mn').value = m.min;
     save();
-
-    // 自動回填人名至逐字稿：
-    let backfilled = false;
-    if(speakerMap && typeof speakerMap === 'object'){
-      let updatedTx = m.tx;
-      const applied = [];
-      for(const [code, realName] of Object.entries(speakerMap)){
-        const cleanCode = String(code || '').replace(/[【】]/g, '').trim();
-        const cleanName = String(realName || '').replace(/[【】]/g, '').trim();
-        if(cleanCode && cleanName && cleanCode !== cleanName && updatedTx.includes(`【${cleanCode}】`)){
-          updatedTx = updatedTx.split(`【${cleanCode}】`).join(`【${cleanName}】`);
-          applied.push(`${cleanCode}➔${cleanName}`);
-        }
-      }
-      if(applied.length){
-        m.tx = updatedTx;
-        $('#tx').value = updatedTx;
-        committed = updatedTx;
-        updateWordCount();
-        save();
-        backfilled = true;
-        toast(`甩鍋生死簿已煉成！並已自動將人名回填至逐字稿（${applied.join('、')}）`);
-      }
-    }
-
-    if(!backfilled){
-      toast('甩鍋生死簿已煉成！已於開頭附上【發言者代號推測對照】');
-    }
+    toast('甩鍋生死簿已煉成！');
   }catch(e){
     console.error(e);
     toast('整理失敗：' + e.message);
@@ -2415,7 +2221,7 @@ function buildExportHTML(m, recTimeStr){
     `<h1>【隨緣聽力｜甩鍋必備版】完整會議存證紀錄</h1>` +
     `<div class="meta"><b>會議主題：</b>${title}<br><b>會議時間：</b>${time}<br><b>建檔時間：</b>${esc(recTimeStr)}<br><b>鍋子空投名單：</b>${rcpts}</div>` +
     `<h2>一、甩鍋生死簿（AI 會議紀錄與待辦戰犯）</h2><div class="box">${minHtml}</div>` +
-    `<h2>二、原始對話逐字稿（含時間戳記與【甲】【乙】代號）</h2><div class="box">${txHtml}</div>` +
+    `<h2>二、原始對話逐字稿（含時間戳記）</h2><div class="box">${txHtml}</div>` +
     `</body></html>`;
 }
 
