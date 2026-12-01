@@ -1930,123 +1930,89 @@ $('#gen').onclick=async ()=>{
     let lastGeminiErr = '';
     let lastGroqErr = '';
 
-    // 第一順位（最聰明）：若已填 Gemini Key，優先由前端走 Gemini SSE 即時串流
+    // 第一順位（前端直連省額度版）：有填 Gemini Key 時，直接精準呼叫 gemini-flash-latest（不空打舊模型、遇到 429 立刻停手不浪費額度）
+    let quotaExceeded = false;
     if (customKey) {
-      const fastModels = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
+      const fastModels = ['gemini-flash-latest', 'gemini-2.5-flash-lite'];
       for (const modelName of fastModels) {
-        for (const disableThinking of [true, false]) {
-          // 只有 2.5 / latest / 3.x 模型需要嘗試關閉慢速思考；若回 400 不支援 thinkingBudget:0 再自動改用預設重試一次
-          const tryNoThink = disableThinking && (modelName.includes('2.5') || modelName.includes('latest') || modelName.includes('3.'));
-          if (!disableThinking && !(modelName.includes('2.5') || modelName.includes('latest') || modelName.includes('3.'))) break;
-          const mCtrl = new AbortController();
-          let gotData = false;
-          const mTimer = setTimeout(() => { if (!gotData) mCtrl.abort(); }, 25000);
-          try {
-            b.textContent = `✨ Gemini 整理中（${modelName}）…`;
-            const genCfg = { temperature: 0.2, maxOutputTokens: 8192 };
-            if (tryNoThink) genCfg.thinkingConfig = { thinkingBudget: 0 };
-            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse&key=${encodeURIComponent(customKey)}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal: mCtrl.signal,
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: p }] }],
-                generationConfig: genCfg
-              })
-            });
-            if (!resp.ok) {
-              clearTimeout(mTimer);
-              const ej = await resp.json().catch(() => ({}));
-              lastGeminiErr = `${modelName} (${resp.status}): ${ej?.error?.message || '忙碌中'}`;
-              // 若 400 且剛才有關 thinkingBudget，改不帶 thinkingConfig 重試同顆模型；否則直接換下一顆
-              if (resp.status === 400 && tryNoThink) continue;
+        const mCtrl = new AbortController();
+        let gotData = false;
+        const mTimer = setTimeout(() => { if (!gotData) mCtrl.abort(); }, 60000);
+        try {
+          b.textContent = `✨ Gemini 深度整理中（${modelName}）…`;
+          const genCfg = { temperature: 0.2, maxOutputTokens: 8192 };
+          if (modelName.includes('2.5')) genCfg.thinkingConfig = { thinkingBudget: 0 };
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse&key=${encodeURIComponent(customKey)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: mCtrl.signal,
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: p }] }],
+              generationConfig: genCfg
+            })
+          });
+          if (!resp.ok) {
+            clearTimeout(mTimer);
+            const ej = await resp.json().catch(() => ({}));
+            const msg = ej?.error?.message || '忙碌中';
+            lastGeminiErr = `${modelName} (${resp.status}): ${msg}`;
+            // 429 額度已滿時立刻停止，絕不繼續狂打浪費額度或重複打 GAS
+            if (resp.status === 429) {
+              quotaExceeded = true;
               break;
             }
-
-            const reader = resp.body.getReader();
-            const decoder = new TextDecoder('utf-8');
-            let sseBuf = '';
-            let liveAcc = '';
-            while (true) {
-              const { value, done } = await reader.read();
-              if (done) break;
-              gotData = true;
-              clearTimeout(mTimer);
-              sseBuf += decoder.decode(value, { stream: true });
-              const lines = sseBuf.split('\n');
-              sseBuf = lines.pop() || '';
-              for (const line of lines) {
-                const trimmed = line.trim();
-                if (!trimmed.startsWith('data:')) continue;
-                const jsonStr = trimmed.slice(5).trim();
-                if (!jsonStr || jsonStr === '[DONE]') continue;
-                try {
-                  const obj = JSON.parse(jsonStr);
-                  const parts = obj?.candidates?.[0]?.content?.parts || [];
-                  if (parts.some(pt => pt.thought) && !liveAcc) {
-                    b.textContent = `🧠 Gemini 深度思考中（${modelName}）…`;
-                  }
-                  const piece = parts.filter(pt => !pt.thought).map(pt => pt.text || '').join('');
-                  if (piece) {
-                    liveAcc += piece;
-                    $('#mn').value = liveAcc;
-                    $('#mn').scrollTop = $('#mn').scrollHeight;
-                  }
-                } catch (e) {}
-              }
-            }
-            if (liveAcc.trim()) {
-              outText = liveAcc.trim();
-              break;
-            }
-            break;
-          } catch (err) {
-            clearTimeout(mTimer);
-            lastGeminiErr = mCtrl.signal.aborted
-              ? `${modelName} 超過 25 秒未回應`
-              : (err.message || String(err));
-            break;
-          } finally {
-            clearTimeout(mTimer);
+            continue;
           }
-        }
-        if (outText) break;
-      }
 
-      if (!outText) {
-        for (const modelName of fastModels) {
-          const mCtrl = new AbortController();
-          const mTimer = setTimeout(() => mCtrl.abort(), 30000);
-          try {
-            const genCfg = { temperature: 0.2, maxOutputTokens: 8192 };
-            if (modelName.includes('2.5')) genCfg.thinkingConfig = { thinkingBudget: 0 };
-            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(customKey)}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal: mCtrl.signal,
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: p }] }],
-                generationConfig: genCfg
-              })
-            });
-            if (!resp.ok) continue;
-            const data = await resp.json();
-            const parts = data?.candidates?.[0]?.content?.parts || [];
-            const txt = parts.filter(pt => !pt.thought).map(pt => pt.text || '').join('').trim();
-            if (txt) {
-              outText = txt;
-              break;
-            }
-          } catch (err) {
-          } finally {
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let sseBuf = '';
+          let liveAcc = '';
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            gotData = true;
             clearTimeout(mTimer);
+            sseBuf += decoder.decode(value, { stream: true });
+            const lines = sseBuf.split('\n');
+            sseBuf = lines.pop() || '';
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith('data:')) continue;
+              const jsonStr = trimmed.slice(5).trim();
+              if (!jsonStr || jsonStr === '[DONE]') continue;
+              try {
+                const obj = JSON.parse(jsonStr);
+                const parts = obj?.candidates?.[0]?.content?.parts || [];
+                if (parts.some(pt => pt.thought) && !liveAcc) {
+                  b.textContent = `🧠 Gemini 深度分析中（${modelName}）…`;
+                }
+                const piece = parts.filter(pt => !pt.thought).map(pt => pt.text || '').join('');
+                if (piece) {
+                  liveAcc += piece;
+                  $('#mn').value = liveAcc;
+                  $('#mn').scrollTop = $('#mn').scrollHeight;
+                }
+              } catch (e) {}
+            }
           }
+          if (liveAcc.trim()) {
+            outText = liveAcc.trim();
+            break;
+          }
+        } catch (err) {
+          clearTimeout(mTimer);
+          lastGeminiErr = mCtrl.signal.aborted
+            ? `${modelName} 超過 60 秒未回應`
+            : (err.message || String(err));
+        } finally {
+          clearTimeout(mTimer);
         }
       }
     }
 
-    // 第二順位（Gemini 後台）：未填 Gemini Key 或前端直連失敗時，走 GAS 後台 Gemini（純用 Gemini 確保最高品質，最長等待 90 秒）
-    if (!outText) {
+    // 第二順位（Gemini 後台）：僅在未填 Gemini Key 且未遇到 429 額度已滿時，才走 GAS 後台保底（單次精準請求，絕不重複燒額度）
+    if (!outText && !quotaExceeded && !customKey) {
       b.textContent = '✨ Gemini（GAS 後台）深度整理中…';
       const gasCtrl = new AbortController();
       const gasTimer = setTimeout(() => gasCtrl.abort(), 90000);
