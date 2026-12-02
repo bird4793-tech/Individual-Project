@@ -1058,48 +1058,47 @@ async function proofreadTranscriptWithGemini(rawTranscript, keywords, apiKey, si
       });
       if(!resp.ok){
         clearTimeout(timer);
-        return { text: rawTranscript, checked: false, reason: resp.status === 429 ? 'Gemini 免費額度已滿' : `HTTP ${resp.status}` };
-      }
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder('utf-8');
-      let buf = '', acc = '';
-      while(true){
-        const { value, done } = await reader.read();
-        if(done) break;
-        gotFirst = true;
-        clearTimeout(timer);
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop() || '';
-        for(const line of lines){
-          const t = line.trim();
-          if(!t.startsWith('data:')) continue;
-          const j = t.slice(5).trim();
-          if(!j || j === '[DONE]') continue;
-          try{
-            const obj = JSON.parse(j);
-            const parts = obj?.candidates?.[0]?.content?.parts || [];
-            const piece = parts.filter(p => !p.thought).map(p => p.text || '').join('');
-            if(piece) acc += piece;
-          }catch(e){}
+        // 若右上角 Key 429 或失敗，不直接放棄，繼續往下改試 GAS 後台埋的另一把獨立 Key！
+      } else {
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buf = '', acc = '';
+        while(true){
+          const { value, done } = await reader.read();
+          if(done) break;
+          gotFirst = true;
+          clearTimeout(timer);
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split('\n');
+          buf = lines.pop() || '';
+          for(const line of lines){
+            const t = line.trim();
+            if(!t.startsWith('data:')) continue;
+            const j = t.slice(5).trim();
+            if(!j || j === '[DONE]') continue;
+            try{
+              const obj = JSON.parse(j);
+              const parts = obj?.candidates?.[0]?.content?.parts || [];
+              const piece = parts.filter(p => !p.thought).map(p => p.text || '').join('');
+              if(piece) acc += piece;
+            }catch(e){}
+          }
+        }
+        const cleaned = acc.trim();
+        // 安全保護：校對結果不能異常縮水（須至少保留原長度的 70%），否則退回 Groq 原稿
+        if(cleaned && cleaned.length >= rawTranscript.length * 0.7){
+          return { text: cleaned, checked: true, reason: '' };
         }
       }
-      const cleaned = acc.trim();
-      // 安全保護：校對結果不能異常縮水（須至少保留原長度的 70%），否則退回 Groq 原稿
-      if(cleaned && cleaned.length >= rawTranscript.length * 0.7){
-        return { text: cleaned, checked: true, reason: '' };
-      }
-      return { text: rawTranscript, checked: false, reason: '校對輸出不完整，保留原稿' };
     }catch(e){
       if(signal && signal.aborted) throw e;
-      return { text: rawTranscript, checked: false, reason: 'Gemini 忙碌中' };
     }finally{
       clearTimeout(timer);
       if(signal) signal.removeEventListener('abort', onAbort);
     }
   }
 
-  // 路徑 2：未填 Gemini Key 時，走 GAS 後台單次校對（45 秒逾時，429/忙碌自動無痛退回 Groq 原稿）
+  // 路徑 2：未填 Gemini Key，或右上角 Key 已滿額/失敗時，自動改用 GAS 後台埋的獨立 Key 單次校對（不傳 customKey，確保吃到 GAS 自己的額度）
   const gasCtrl = new AbortController();
   const onAbort = () => gasCtrl.abort();
   if(signal) signal.addEventListener('abort', onAbort, { once: true });
@@ -2194,9 +2193,10 @@ $('#gen').onclick=async ()=>{
       }
     }
 
-    // 第二順位（Gemini 後台）：僅在未填 Gemini Key 且未遇到 429 額度已滿時，才走 GAS 後台保底（單次精準請求，絕不重複燒額度）
-    if (!outText && !quotaExceeded && !customKey) {
-      b.textContent = '✨ Gemini（GAS 後台）深度整理中…';
+    // 第二順位（Gemini 後台獨立 Key）：未填 Gemini Key，或右上角 Key 滿額/失敗時，自動切換使用 GAS 後台埋的另一把獨立 Key（刻意不帶 customKey，確保接力吃到另一組 20 次額度！）
+    if (!outText) {
+      b.textContent = customKey ? '✨ 右上角額度已滿，自動接力 GAS 後台 Gemini…' : '✨ Gemini（GAS 後台）深度整理中…';
+      const gasPayload = { action: 'generate', transcript: p, targetLang: $('#l2').value };
       const gasCtrl = new AbortController();
       const gasTimer = setTimeout(() => gasCtrl.abort(), 90000);
       try {
@@ -2204,7 +2204,7 @@ $('#gen').onclick=async ()=>{
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           signal: gasCtrl.signal,
-          body: JSON.stringify(payload)
+          body: JSON.stringify(gasPayload)
         });
         const data = await resp.json();
         if (data.error) throw new Error(data.error);
