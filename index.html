@@ -216,9 +216,6 @@ footer{position:relative;margin-top:20px;height:160px;line-height:0}
     <div class="rec">
       <button class="rb" id="rb" aria-label="開始或停止收音"><i></i></button>
       <div><b id="stt">待命中</b><small id="sth">按下圓鈕開始講話，自動標記時間戳記並同步錄製音檔</small></div>
-      <div class="acts" style="margin-left:auto">
-        <button class="lk" id="cx">清除內容</button>
-      </div>
     </div>
 
     <input type="hidden" id="l1" value="auto">
@@ -254,9 +251,10 @@ footer{position:relative;margin-top:20px;height:160px;line-height:0}
       <div class="pbar-bg"><div class="pbar-fill" id="pfill"></div></div>
     </div>
 
-    <div class="rec-meta">
+    <div class="rec-meta" style="align-items:center;gap:12px">
       <span>收音時長：<b id="rtm">00:00</b></span>
-      <span>逐字稿字數：<b id="wct">0</b> 字（點擊 <b style="color:var(--amber)">[分:秒]</b> 可跳轉播放原音）</span>
+      <span style="margin-left:auto;margin-right:auto">逐字稿字數：<b id="wct">0</b> 字（點擊 <b style="color:var(--amber)">[分:秒]</b> 可跳轉播放原音）</span>
+      <button class="lk" id="cx" type="button" style="flex-shrink:0">清除內容</button>
     </div>
     <div class="evid" id="evid">
       <audio id="aud" controls></audio>
