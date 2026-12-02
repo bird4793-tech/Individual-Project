@@ -51,11 +51,16 @@ label,.lb{display:block;color:var(--dim);font-size:14px;letter-spacing:.1em;marg
 .bar{display:flex;justify-content:space-between;align-items:baseline}
 .acts{display:flex;gap:14px}
 #list{margin:-6px 0 12px}
-.mi{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border-left:2px solid transparent;cursor:pointer;color:var(--dim);transition:.2s}
+.mi{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-left:2px solid transparent;cursor:pointer;color:var(--dim);transition:.2s}
 .mi:hover{color:var(--ink)}
 .mi.on{border-color:var(--amber);color:var(--ink);background:linear-gradient(90deg,color-mix(in srgb,var(--amber) 10%,transparent),transparent)}
 .mi span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mi small{font-size:14px;white-space:nowrap}
+.mi-r{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
+.mi-del{background:none;border:0;color:var(--dim);cursor:pointer;font-size:14px;line-height:1;padding:3px 6px;border-radius:4px;opacity:0;transition:.18s}
+.mi:hover .mi-del,.mi-del:focus-visible{opacity:1}
+.mi-del:hover{color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent)}
+@media(hover:none){.mi-del{opacity:.75}}
 .cf{margin-left:8px;color:var(--warn);font-weight:400;font-size:13px;border:1px solid var(--warn);border-radius:3px;padding:0 5px}
 
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}
@@ -183,12 +188,14 @@ footer{position:relative;margin-top:20px;height:160px;line-height:0}
   <section>
     <h2 id="h-setup">案發現場設定</h2>
     <div id="list"></div>
-    <div class="bar"><button class="lk" id="add">＋ 新增會議</button><button class="lk" id="del">刪除此會議</button></div>
     <label for="ti">會議主題</label>
     <input id="ti" placeholder="今天又要討論什麼沒結論的事？">
     <div class="row">
       <div><label for="tm">時間</label><input id="tm" type="datetime-local"></div>
       <div class="sm"><label for="du">長度（分）</label><input id="du" type="number" min="5" step="5"></div>
+    </div>
+    <div style="margin-top:16px">
+      <button class="btn" id="add" type="button" style="padding:9px 16px;font-size:14px">＋ 新增會議</button>
     </div>
   </section>
   <section>
@@ -433,7 +440,7 @@ function getFileDateTime(){
 
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),4500)}
 function conflicts(){const s=[...S.ms].sort((a,b)=>st(a)-st(b)),c=new Set();s.forEach((m,i)=>{for(let j=0;j<i;j++)if(st(m)<en(s[j])){c.add(m.id);break}});return c}
-function rl(){const c=conflicts();$('#list').innerHTML=[...S.ms].sort((a,b)=>st(a)-st(b)).map(m=>`<div class="mi${m.id==S.cur?' on':''}" data-id="${m.id}"><span>${esc(m.title||'未命名會議')}</span><small>${tf(m.time)}${c.has(m.id)?'<b class="cf">衝突</b>':''}</small></div>`).join('')}
+function rl(){const c=conflicts();const canDel=S.ms.length>1;$('#list').innerHTML=[...S.ms].sort((a,b)=>st(a)-st(b)).map(m=>`<div class="mi${m.id==S.cur?' on':''}" data-id="${m.id}"><span>${esc(m.title||'未命名會議')}</span><span class="mi-r"><small>${tf(m.time)}${c.has(m.id)?'<b class="cf">衝突</b>':''}</small>${canDel?`<button type="button" class="mi-del" data-del-id="${m.id}" title="刪除此會議" aria-label="刪除此會議">✕</button>`:''}</span></div>`).join('')}
 
 function syncAttToRcpt(){
   const m = cur();
@@ -533,13 +540,29 @@ if($('#tgkey')){
   };
 }
 
-$('#list').onclick=e=>{const r=e.target.closest('.mi');if(r){S.cur=r.dataset.id;save();load()}};
-$('#add').onclick=()=>{const m=nm();S.ms.push(m);S.cur=m.id;save();load()};
-$('#del').onclick=()=>{
-  if(S.ms.length<2)return toast('至少保留一場會議');
-  S.ms=S.ms.filter(m=>m.id!=S.cur);
-  S.cur=S.ms[0].id;
-  save();load();toast('已刪除');
+$('#list').onclick=e=>{
+  const delBtn=e.target.closest('.mi-del');
+  if(delBtn){
+    e.stopPropagation();
+    if(S.ms.length<2) return toast('至少保留一場會議');
+    const delId=delBtn.dataset.delId;
+    const target=S.ms.find(m=>m.id==delId);
+    if(!confirm(`確定要刪除「${(target&&target.title)||'未命名會議'}」嗎？`)) return;
+    S.ms=S.ms.filter(m=>m.id!=delId);
+    if(S.cur==delId) S.cur=S.ms[0].id;
+    save();load();toast('已刪除此會議');
+    return;
+  }
+  const r=e.target.closest('.mi');
+  if(r){S.cur=r.dataset.id;save();load();}
+};
+$('#add').onclick=()=>{
+  const m=nm();
+  S.ms.push(m);
+  S.cur=m.id;
+  save();load();
+  if($('#ti')){ $('#ti').focus(); $('#ti').select(); }
+  toast('已新增空白會議，請輸入會議主題');
 };
 
 $('#ti').oninput=e=>{cur().title=e.target.value;save();rl();tick()};
