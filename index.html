@@ -1652,7 +1652,10 @@ const isInAppBrowser = () => /Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(n
 const isIOSDevice = () => /iPad|iPhone|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 if($('#island')) $('#island').onclick = () => { if(recording) $('#rb').click(); };
-if($('#dlModalNo')) $('#dlModalNo').onclick = () => $('#dlModal').classList.remove('on');
+if($('#dlModalNo')) $('#dlModalNo').onclick = () => {
+  $('#dlModal').classList.remove('on');
+  toast('已略過下載；錄音仍保留在播放器中，隨時可點「下載錄音鐵證」或「🔄 重新聽寫」');
+};
 if($('#dlModalYes')) $('#dlModalYes').onclick = () => {
   $('#dlModal').classList.remove('on');
   toast('已開始下載錄音鐵證至手機！');
@@ -1846,7 +1849,7 @@ $('#rb').onclick=async ()=>{
   }
 };
 
-$('#inv').onclick=()=>{
+$('#inv').onclick=async ()=>{
   const m=cur(),s=new Date(m.time);
   if(isNaN(s))return toast('請先設定會議時間');
   const e=new Date(s.getTime()+m.dur*6e4),f=d=>d.toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
@@ -1857,7 +1860,43 @@ $('#inv').onclick=()=>{
   a.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar;charset=utf-8'}));
   a.download=title+'.ics';
   a.click();
-  toast('行事曆邀請檔（.ics）已下載');
+
+  const adminSecret = (L('mp_admin_secret', '') || '').trim();
+  if(to.length && adminSecret){
+    const b=$('#inv');
+    b.disabled=true;
+    b.textContent='正在寄送會議邀請 Email…';
+    try{
+      const invSubject = `【會議邀請】${title} (${tf(m.time)})`;
+      const invBody = `您好，誠摯邀請您參加以下會議：\n\n` +
+        `會議主題：${title}\n` +
+        `會議時間：${tf(m.time)}\n` +
+        `預計時長：${m.dur || 30} 分鐘\n` +
+        `受邀名單：${to.join(', ')}\n\n` +
+        `（此通知由《隨緣聽力》系統自動發送）`;
+      const resp = await fetch(GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'send',
+          secret: adminSecret,
+          recipients: to.join(','),
+          subject: invSubject,
+          body: invBody
+        })
+      });
+      const data = await resp.json();
+      if(data.error) throw new Error(data.error);
+      toast(`已下載 .ics 行事曆，並成功寄出會議邀請 Email 給 ${to.length} 位對象！`);
+    }catch(err){
+      toast(`已下載 .ics 行事曆（Email 寄送失敗：${err.message}）`);
+    }finally{
+      b.disabled=false;
+      applyCopyMode(L('mp_mode', 'funny'));
+    }
+  } else {
+    toast(to.length ? '行事曆邀請檔（.ics）已下載（訪客模式不透過站長信箱發信）' : '行事曆邀請檔（.ics）已下載');
+  }
 };
 
 $('#gen').onclick=async ()=>{
