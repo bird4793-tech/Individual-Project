@@ -1098,11 +1098,11 @@ async function proofreadTranscriptWithGemini(rawTranscript, keywords, apiKey, si
     }
   }
 
-  // 路徑 2：未填 Gemini Key，或右上角 Key 已滿額/失敗時，自動改用 GAS 後台埋的獨立 Key 單次校對（不傳 customKey，確保吃到 GAS 自己的額度）
+  // 路徑 2：未填 Gemini Key，或右上角 Key 已滿額/失敗時，自動改用 GAS 後台埋的獨立 Key 單次校對（不傳 customKey，確保吃到 GAS 自己的額度；75 秒逾時避免 14,000 字校對到一半被切斷）
   const gasCtrl = new AbortController();
   const onAbort = () => gasCtrl.abort();
   if(signal) signal.addEventListener('abort', onAbort, { once: true });
-  const gasTimer = setTimeout(() => gasCtrl.abort(), 45000);
+  const gasTimer = setTimeout(() => gasCtrl.abort(), 75000);
   try{
     const resp = await fetch(GAS_URL, {
       method: 'POST',
@@ -1342,10 +1342,14 @@ async function transcribeAudioWithGemini(blob, options = {}){
         }
         const resultsByIdx = resumeState ? resumeState.resultsByIdx : new Array(wavSegments.length).fill('');
         const startIdx = resumeState ? resumeState.nextIdx : 0;
+        const BATCH_CONCURRENCY = 2; // 兩段同時平行上傳＋聽寫，總時間直接砍半且完全照原順序拼接
 
-        for(let i = startIdx; i < wavSegments.length; i++){
+        for(let i = startIdx; i < wavSegments.length; i += BATCH_CONCURRENCY){
           if(signal.aborted) throw new Error('已手動取消');
-          const seg = wavSegments[i];
+          const batchIndices = [];
+          for(let k = i; k < Math.min(wavSegments.length, i + BATCH_CONCURRENCY); k++){
+            batchIndices.push(k);
+          }
           resumeTask = {
             blob,
             options: { replaceExisting, fileName },
@@ -1355,20 +1359,35 @@ async function transcribeAudioWithGemini(blob, options = {}){
             initialPrefix,
             durSec
           };
-          const segLabel = `第 ${i + 1} / ${wavSegments.length} 段`;
+          const firstSeg = wavSegments[batchIndices[0]];
+          const lastSeg = wavSegments[batchIndices[batchIndices.length - 1]];
+          const batchRangeLabel = batchIndices.length > 1
+            ? `第 ${batchIndices[0] + 1}～${batchIndices[batchIndices.length - 1] + 1} / ${wavSegments.length} 段（平行加速）`
+            : `第 ${batchIndices[0] + 1} / ${wavSegments.length} 段`;
           const pct = 20 + Math.round(((i + 0.3) / wavSegments.length) * 60);
-          updateProgressUI(`⚡ Groq Whisper 極速聽寫中（${segLabel}：${fmtTime(seg.offsetSec)} ～ ${fmtTime(seg.endSec)}）…`, pct);
-          const segTxt = await requestGroqWhisperChunk(seg.blob, `segment_${i + 1}.wav`, seg.offsetSec, groqKey, l1, signal, segLabel, kwHint);
-          if(segTxt){
-            resultsByIdx[i] = dedupeWhisperHallucinations(segTxt);
-            box.value = initialPrefix + resultsByIdx.filter(Boolean).join('\n') + '\n';
-            committed = box.value;
-            cur().tx = box.value;
-            updateWordCount();
-            save();
-            box.scrollTop = box.scrollHeight;
+          updateProgressUI(`⚡ Groq Whisper 極速聽寫中（${batchRangeLabel}：${fmtTime(firstSeg.offsetSec)} ～ ${fmtTime(lastSeg.endSec)}）…`, pct);
+
+          const batchOutputs = await Promise.all(
+            batchIndices.map(idx => {
+              const seg = wavSegments[idx];
+              const segLabel = `第 ${idx + 1} / ${wavSegments.length} 段`;
+              return requestGroqWhisperChunk(seg.blob, `segment_${idx + 1}.wav`, seg.offsetSec, groqKey, l1, signal, segLabel, kwHint);
+            })
+          );
+
+          for(let b = 0; b < batchIndices.length; b++){
+            const idx = batchIndices[b];
+            if(batchOutputs[b]){
+              resultsByIdx[idx] = dedupeWhisperHallucinations(batchOutputs[b]);
+            }
           }
-          resumeTask.nextIdx = i + 1;
+          box.value = initialPrefix + resultsByIdx.filter(Boolean).join('\n') + '\n';
+          committed = box.value;
+          cur().tx = box.value;
+          updateWordCount();
+          save();
+          box.scrollTop = box.scrollHeight;
+          resumeTask.nextIdx = batchIndices[batchIndices.length - 1] + 1;
         }
         groqFullRaw = dedupeWhisperHallucinations(resultsByIdx.filter(Boolean).join('\n'));
         if(!groqFullRaw.trim()){
