@@ -163,11 +163,12 @@ footer{position:relative;margin-top:20px;height:160px;line-height:0}
       </button>
     </div>
     <div class="keybox" style="display:inline-flex;align-items:center;gap:4px">
-      <input id="key" type="password" placeholder="Gemini Key（選填）" autocomplete="off" aria-label="Gemini API Key" style="width:155px">
+      <input id="key" type="password" placeholder="Gemini Key（免費申請）" autocomplete="off" aria-label="Gemini API Key" style="width:155px">
       <button class="lk" id="tkey" type="button" title="顯示或隱藏金鑰" aria-label="顯示或隱藏金鑰" style="display:inline-flex;align-items:center">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
     </div>
+    <button class="lk" id="adminLock" type="button" title="站長專屬暗號（一般訪客免填，直接使用自己的 API Key 即可）" aria-label="站長專屬暗號" style="font-size:15px;padding:4px 6px">🔒</button>
   </div>
 </header>
 
@@ -1886,10 +1887,15 @@ $('#gen').onclick=async ()=>{
     let lastGeminiErr = '';
     let lastGroqErr = '';
 
-    // 第一順位（帳號 A：GAS 後台獨立 20 次額度）：固定優先走 GAS 後台，與聽寫用的帳號 B 徹底分工、互不搶額度！
-    {
+    const adminSecret = (L('mp_admin_secret', '') || '').trim();
+    if (!adminSecret && !customKey) {
+      throw new Error('請先於右上角填入您自己的免費 Gemini Key（本網站不共用站長額度，資料全程直連您的帳號）');
+    }
+
+    // 第一順位（僅限已輸入站長暗號之本人）：優先走 GAS 後台帳號 A（獨立 20 次額度）；訪客無暗號絕不呼叫 GAS！
+    if (adminSecret) {
       b.textContent = '✨ Gemini（帳號 A / GAS 後台）深度整理中…';
-      const gasPayload = { action: 'generate', transcript: p, targetLang: $('#l2').value };
+      const gasPayload = { action: 'generate', transcript: p, targetLang: $('#l2').value, secret: adminSecret };
       const gasCtrl = new AbortController();
       const gasTimer = setTimeout(() => gasCtrl.abort(), 90000);
       try {
@@ -1911,7 +1917,7 @@ $('#gen').onclick=async ()=>{
       }
     }
 
-    // 第二順位（備援借用帳號 B：右上角 Gemini Key）：僅在帳號 A 當天 20 次滿額或忙碌時，自動借用帳號 B 剩餘額度接力完成！
+    // 第二順位（訪客主力／站長備援借用帳號 B）：直接由瀏覽器連線使用者自己的 Gemini Key，完全不經過站長後台！
     if (!outText && customKey) {
       const fastModels = ['gemini-flash-latest', 'gemini-2.5-flash-lite'];
       for (const modelName of fastModels) {
@@ -1919,7 +1925,9 @@ $('#gen').onclick=async ()=>{
         let gotData = false;
         const mTimer = setTimeout(() => { if (!gotData) mCtrl.abort(); }, 60000);
         try {
-          b.textContent = `✨ 帳號 A 滿額/忙碌，自動借用帳號 B（${modelName}）接力…`;
+          b.textContent = adminSecret
+            ? `✨ 帳號 A 滿額/忙碌，自動借用帳號 B（${modelName}）接力…`
+            : `✨ Gemini 深度整理中（${modelName}）…`;
           const genCfg = { temperature: 0.2, maxOutputTokens: 8192 };
           if (modelName.includes('2.5')) genCfg.thinkingConfig = { thinkingBudget: 0 };
           const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse&key=${encodeURIComponent(customKey)}`, {
@@ -2012,6 +2020,16 @@ $('#snd').onclick=async ()=>{
   const m=cur(),to=getValidRecipients();
   if(!to.length)return toast('請至少選擇或輸入一位鍋子空投對象');
   if(!m.min.trim())return toast('請先煉成或輸入會議紀錄內容');
+  const subject = `【會議鐵證紀錄】${m.title||'未命名會議'} (${tf(m.time)})`;
+  const adminSecret = (L('mp_admin_secret', '') || '').trim();
+
+  // 一般訪客（無管理員暗號）：自動呼叫訪客自己電腦的郵件軟體寄信（mailto），絕不動用站長 Gmail！
+  if(!adminSecret){
+    const mailtoUrl = `mailto:${encodeURIComponent(to.join(','))}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(m.min.slice(0, 1800))}`;
+    window.location.href = mailtoUrl;
+    return toast('已開啟您本機的郵件軟體寄送（不經站長信箱）');
+  }
+
   const b=$('#snd');
   b.disabled=true;
   b.textContent='發送抓交替通知書中…';
@@ -2021,8 +2039,9 @@ $('#snd').onclick=async ()=>{
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'send',
+        secret: adminSecret,
         recipients: to.join(','),
-        subject: `【會議鐵證紀錄】${m.title||'未命名會議'} (${tf(m.time)})`,
+        subject,
         body: m.min
       })
     });
@@ -2034,7 +2053,7 @@ $('#snd').onclick=async ()=>{
     toast('發送失敗：' + e.message);
   }finally{
     b.disabled=false;
-    b.textContent='發送抓交替通知書';
+    applyCopyMode(L('mp_mode', 'funny'));
   }
 };
 
@@ -2255,6 +2274,31 @@ if($('#asrEngine')){
     toast($('#asrEngine').value === 'gemini'
       ? '已切換為「🎯 Gemini 原生雙語精準聽寫（20 分鐘切段）」'
       : '已切換為「⚡ Groq 聽寫 ＋ Gemini 校對（最穩預設）」');
+  };
+}
+const updateAdminLockUI = () => {
+  const btn = $('#adminLock');
+  if(!btn) return;
+  const hasSec = !!(L('mp_admin_secret', '') || '').trim();
+  btn.textContent = hasSec ? '🔓' : '🔒';
+  btn.title = hasSec
+    ? '站長模式已解鎖（點擊可修改或清除暗號）'
+    : '站長專屬暗號（一般訪客免填，直接輸入自己的 API Key 即可）';
+};
+updateAdminLockUI();
+if($('#adminLock')){
+  $('#adminLock').onclick = () => {
+    const curSec = (L('mp_admin_secret', '') || '').trim();
+    const input = prompt(
+      curSec
+        ? '目前「站長模式」已解鎖。\n輸入新暗號可更新；留空按確定即可登出並鎖定：'
+        : '請輸入站長專屬暗號（一般訪客請按取消，直接於右上角填自己的免費 API Key 即可）：',
+      ''
+    );
+    if(input === null) return;
+    W('mp_admin_secret', input.trim());
+    updateAdminLockUI();
+    toast(input.trim() ? '🔓 站長模式已解鎖（已啟用 GAS 帳號 A 與 Gmail 寄信）' : '🔒 已登出站長模式');
   };
 }
 
