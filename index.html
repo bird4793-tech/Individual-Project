@@ -254,11 +254,12 @@ footer{position:relative;margin-top:20px;height:160px;line-height:0}
       <label for="l2" style="margin-top:0">會議紀錄輸出語言（下方生成會議紀錄用）</label>
       <select id="l2">
         <option selected>正體中文（標準）</option>
+        <option value="bilingual_zh_en">中英雙語對照（正體中文 + English）</option>
         <option value="same">跟隨對話原語言 (Same as spoken)</option>
+        <option>English</option>
         <option>台語（道地台語漢字口吻）</option>
         <option>廣東話</option>
         <option>日本語</option>
-        <option>English</option>
         <option>ไทย</option>
         <option>한국어</option>
         <option>Español</option>
@@ -1900,9 +1901,12 @@ $('#gen').onclick=async ()=>{
   try {
     const targetLangVal = $('#l2').value;
     const isSameLang = (targetLangVal === 'same');
+    const isBilingualZhEn = (targetLangVal === 'bilingual_zh_en');
     const langLead = isSameLang
       ? `請完全使用下方「會議逐字稿」中實際說話的主要語言（Same language as spoken in the transcript；若對話本身是中英夾雜或雙語，請維持原語言風格與專有名詞，不要翻譯成其他語言）為我撰寫一份條理分明的專業會議紀錄。`
-      : `請以${targetLangVal}為我撰寫一份條理分明的專業會議紀錄（若選擇台語口吻，請使用道地生動且帶點幽默感的台灣閩南語漢字撰寫，保留專業結構但語氣貼近台灣職場實況）。`;
+      : (isBilingualZhEn
+          ? `請以「中英雙語對照（正體中文 + English）」為我撰寫一份條理分明的專業會議紀錄。每個大標題（例如：會議摘要 / Meeting Summary、決議事項 / Key Decisions、待辦清單 / Action Items）與每一條重點，請皆先寫正體中文，緊接著換行附上對應的自然專業英文（Bilingual line-by-line），讓台灣人與外國同事看同一份紀錄都能一目了然。`
+          : `請以${targetLangVal}為我撰寫一份條理分明的專業會議紀錄（若選擇台語口吻，請使用道地生動且帶點幽默感的台灣閩南語漢字撰寫，保留專業結構但語氣貼近台灣職場實況）。`);
     const p = `${langLead}\n` +
       `會議主題：${m.title || '未命名會議'}\n` +
       `會議時間：${tf(m.time)}\n` +
