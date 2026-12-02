@@ -222,6 +222,11 @@ footer{position:relative;margin-top:20px;height:160px;line-height:0}
 
     <input type="hidden" id="l1" value="auto">
 
+    <div style="margin:0 0 12px">
+      <label for="kw" style="margin-top:0">會議關鍵字／人名提示（選填，可大幅提升聽寫與校對準確度）</label>
+      <input id="kw" placeholder="例如：Martin, Bird, Kevin, 弘光科技大學, Choho, 專有名詞…">
+    </div>
+
     <div class="dropzone" id="dz" role="button" tabindex="0">
       <b>📂 點擊或拖曳錄音檔至此，AI 直接依原音語言聽寫成逐字稿</b>
       <small>支援 mp3 / m4a / wav / webm / ogg（單檔時長上限 3 小時，最大 2GB）</small>
@@ -250,6 +255,16 @@ footer{position:relative;margin-top:20px;height:160px;line-height:0}
       <a class="btn main" id="dla" download="錄音鐵證.webm">下載錄音鐵證</a>
     </div>
     <textarea id="tx" placeholder="或是貼上大家剛剛死不承認的對話內容…"></textarea>
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:8px 0 4px">
+      <span class="lb" style="margin:0;font-size:13px">📄 獨立匯出逐字稿：</span>
+      <div class="acts" style="gap:8px;flex-wrap:wrap">
+        <button type="button" class="lk" id="tx-txt" style="border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12px">TXT</button>
+        <button type="button" class="lk" id="tx-md" style="border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12px">MD</button>
+        <button type="button" class="lk" id="tx-doc" style="border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12px">Word</button>
+        <button type="button" class="lk" id="tx-pdf" style="border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12px">PDF</button>
+        <button type="button" class="lk" id="tx-cp" style="border:1px solid var(--amber);color:var(--amber);border-radius:999px;padding:2px 10px;font-size:12px">複製逐字稿</button>
+      </div>
+    </div>
     <div style="margin:12px 0 18px">
       <label for="l2" style="margin-top:0">會議紀錄輸出語言（下方生成會議紀錄用）</label>
       <select id="l2">
@@ -451,6 +466,7 @@ function load(){
   $('#rc').value=m.rcpt;
   $('#tx').value=m.tx;
   $('#mn').value=m.min;
+  if($('#kw')) $('#kw').value = m.kw || '';
   $('#key').value = L('gemini_custom_key', '');
   if($('#gkey')) $('#gkey').value = L('groq_custom_key', '');
   updateWordCount();
@@ -525,6 +541,7 @@ $('#du').oninput=e=>{cur().dur=Math.max(5,+e.target.value||30);save();rl();tick(
 $('#rc').oninput=e=>{cur().rcpt=e.target.value;save();updateRecipientCount()};
 $('#tx').oninput=e=>{cur().tx=e.target.value;committed=e.target.value;updateWordCount();save()};
 $('#mn').oninput=e=>{cur().min=e.target.value;save()};
+if($('#kw')) $('#kw').oninput=e=>{cur().kw=e.target.value;save()};
 
 $('#tx').addEventListener('click', function(){
   const aud = $('#aud');
@@ -981,16 +998,150 @@ function calcFirstByteTimeoutMs(durSec, fileSizeBytes){
   return Math.min(180000, Math.max(25000, Math.round(sizeMB * 3000) + 25000));
 }
 
+// 自動濾除 Whisper 偶發的連續跳針重複句（例如連續出現 3 次以上相同的短句，僅保留 1 句）
+function dedupeWhisperHallucinations(text){
+  if(!text) return '';
+  const lines = text.split('\n');
+  const out = [];
+  let lastNorm = '';
+  let repeatCount = 0;
+  for(const line of lines){
+    const trimmed = line.trim();
+    if(!trimmed){
+      out.push(line);
+      continue;
+    }
+    const contentOnly = trimmed.replace(/^\[(?:\d{1,2}:)?\d{2}:\d{2}\]\s*/, '');
+    const norm = contentOnly.toLowerCase().replace(/[\s.,!?;:'"，。！？；：「」]/g, '');
+    if(norm && norm === lastNorm){
+      repeatCount++;
+      // 連續重複 2 次以上（跳針幻覺）自動濾除
+      if(repeatCount >= 1) continue;
+    } else {
+      lastNorm = norm;
+      repeatCount = 0;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
+// Groq 聽寫完成後，透過 Gemini 單次純文字校對（修正同音聽錯字、拼音化中文、套用關鍵字提示；若 429 額度滿或忙碌則 1 秒無痛保留 Groq 原稿）
+async function proofreadTranscriptWithGemini(rawTranscript, keywords, apiKey, signal){
+  if(!rawTranscript || rawTranscript.trim().length < 20) return { text: rawTranscript, checked: false, reason: '' };
+  const kwNote = keywords ? `【本場會議關鍵字／人名參考】：${keywords}\n` : '';
+  const prompt =
+    `你是一位專業雙語會議逐字稿校對員。下方是由語音辨識（Whisper）產出的會議逐字稿，裡面可能含有同音聽錯字（例如 fashion 聽成 traction、Bird 聽成 Bert）或被硬拼成羅馬拼音的中文（例如 Hong-Guan-Ko-Chi-Dash-Yek 應為 弘光科技大學、Keylong 應為 基隆）。\n` +
+    kwNote +
+    `嚴格校對規則：\n` +
+    `1. 完整保留每一行的 [分:秒] 時間戳記與原本說話的語言（講英文保持英文、講中文還原正體中文），絕對不要翻譯整份逐字稿，也不要摘要或刪減內容。\n` +
+    `2. 僅修正明顯的同音聽錯詞、拼音化中文與專有名詞拼寫錯誤，並清除殘留的跳針重複雜訊。\n` +
+    `3. 只輸出校對後的完整逐字稿，不要加任何開場白、說明或 Markdown 符號。\n\n` +
+    `原始逐字稿：\n${rawTranscript}`;
+
+  // 路徑 1：已填 Gemini Key，前端直接 SSE 串流校對（僅消耗 1 次額度，遇 429 立刻停手）
+  if(apiKey){
+    const ctrl = new AbortController();
+    const onAbort = () => ctrl.abort();
+    if(signal) signal.addEventListener('abort', onAbort, { once: true });
+    let gotFirst = false;
+    const timer = setTimeout(() => { if(!gotFirst) ctrl.abort(); }, 45000);
+    try{
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 65536 }
+        })
+      });
+      if(!resp.ok){
+        clearTimeout(timer);
+        return { text: rawTranscript, checked: false, reason: resp.status === 429 ? 'Gemini 免費額度已滿' : `HTTP ${resp.status}` };
+      }
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buf = '', acc = '';
+      while(true){
+        const { value, done } = await reader.read();
+        if(done) break;
+        gotFirst = true;
+        clearTimeout(timer);
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop() || '';
+        for(const line of lines){
+          const t = line.trim();
+          if(!t.startsWith('data:')) continue;
+          const j = t.slice(5).trim();
+          if(!j || j === '[DONE]') continue;
+          try{
+            const obj = JSON.parse(j);
+            const parts = obj?.candidates?.[0]?.content?.parts || [];
+            const piece = parts.filter(p => !p.thought).map(p => p.text || '').join('');
+            if(piece) acc += piece;
+          }catch(e){}
+        }
+      }
+      const cleaned = acc.trim();
+      // 安全保護：校對結果不能異常縮水（須至少保留原長度的 70%），否則退回 Groq 原稿
+      if(cleaned && cleaned.length >= rawTranscript.length * 0.7){
+        return { text: cleaned, checked: true, reason: '' };
+      }
+      return { text: rawTranscript, checked: false, reason: '校對輸出不完整，保留原稿' };
+    }catch(e){
+      if(signal && signal.aborted) throw e;
+      return { text: rawTranscript, checked: false, reason: 'Gemini 忙碌中' };
+    }finally{
+      clearTimeout(timer);
+      if(signal) signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  // 路徑 2：未填 Gemini Key 時，走 GAS 後台單次校對（45 秒逾時，429/忙碌自動無痛退回 Groq 原稿）
+  const gasCtrl = new AbortController();
+  const onAbort = () => gasCtrl.abort();
+  if(signal) signal.addEventListener('abort', onAbort, { once: true });
+  const gasTimer = setTimeout(() => gasCtrl.abort(), 45000);
+  try{
+    const resp = await fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      signal: gasCtrl.signal,
+      body: JSON.stringify({ action: 'generate', transcript: prompt, targetLang: 'same' })
+    });
+    const data = await resp.json();
+    if(data.error){
+      const isQuota = /429|quota/i.test(data.error);
+      return { text: rawTranscript, checked: false, reason: isQuota ? 'Gemini 免費額度已滿' : 'Gemini 忙碌中' };
+    }
+    const cleaned = (data.minutes || '').trim();
+    if(cleaned && cleaned.length >= rawTranscript.length * 0.7){
+      return { text: cleaned, checked: true, reason: '' };
+    }
+    return { text: rawTranscript, checked: false, reason: '保留原稿' };
+  }catch(e){
+    if(signal && signal.aborted) throw e;
+    return { text: rawTranscript, checked: false, reason: 'Gemini 忙碌中' };
+  }finally{
+    clearTimeout(gasTimer);
+    if(signal) signal.removeEventListener('abort', onAbort);
+  }
+}
+
 // Groq Whisper 極速聽寫（免費額度大、38 分鐘約 15~30 秒完成、幾乎不 503，支援 verbose_json 精準時間戳記）
-async function requestGroqWhisperChunk(audioBlob, chunkFileName, offsetSec, groqKey, langVal, signal, segLabel = ''){
+async function requestGroqWhisperChunk(audioBlob, chunkFileName, offsetSec, groqKey, langVal, signal, segLabel = '', kwHint = ''){
   const langMap = {
     'zh-TW': 'zh', 'zh-HK': 'zh', 'en-US': 'en', 'ja-JP': 'ja',
     'th-TH': 'th', 'ko-KR': 'ko', 'es-ES': 'es', 'fr-FR': 'fr', 'de-DE': 'de'
   };
   const groqLang = langMap[langVal] || '';
-  const groqPrompt = (langVal === 'zh-TW' || langVal === 'zh-HK')
+  const baseHint = (langVal === 'zh-TW' || langVal === 'zh-HK')
     ? '以下是繁體中文會議逐字稿，請使用正體中文與全形標點符號。'
     : '';
+  const cleanKw = (kwHint || '').trim();
+  const groqPrompt = [baseHint, cleanKw].filter(Boolean).join(' ');
   // 優先使用 whisper-large-v3-turbo（在手機現場錄音與雜訊環境下幻覺最少、最快最乾淨），large-v3 作為備援
   const groqModels = ['whisper-large-v3-turbo', 'whisper-large-v3'];
   const fmtAbs = sec => {
@@ -1149,22 +1300,25 @@ async function transcribeAudioWithGemini(blob, options = {}){
     const l1 = $('#l1').value;
     const isTaiwanese = (l1 === 'nan-TW');
 
-    // ========== 極速通道：若已填入 Groq Key（且非台語模式），優先走 Groq Whisper Large v3 Turbo ==========
+    // ========== 極速通道：Groq Whisper 聽寫 ➔ 自動去跳針 ➔ 自動 Gemini 純文字校對（滿額/忙碌無痛退回 Groq 原稿）==========
     if(groqKey && !isTaiwanese){
       const box = $('#tx');
+      const kwHint = (($('#kw') && $('#kw').value) || cur().kw || '').trim();
       const initialPrefix = resumeState
         ? resumeState.initialPrefix
         : ((replaceExisting || !box.value.trim()) ? '' : (box.value.trimEnd() + '\n\n'));
       const GROQ_MAX_BYTES = 24 * 1024 * 1024;
       let directDone = false;
+      let groqFullRaw = '';
 
       // 若原檔小於 24MB 且非續傳，先直接單檔秒傳 Groq（38 分鐘 .m4a 通常約 15~22MB，10 秒內一次轉完！）
       if(!resumeState && blob.size <= GROQ_MAX_BYTES && durSec <= MAX_SEC){
         try{
           updateProgressUI('⚡ 正在透過 Groq Whisper 極速轉錄整段音檔（約 10～25 秒）…', 35);
-          const directText = await requestGroqWhisperChunk(blob, fileName || 'meeting.m4a', 0, groqKey, l1, signal);
+          const directText = await requestGroqWhisperChunk(blob, fileName || 'meeting.m4a', 0, groqKey, l1, signal, '', kwHint);
           if(directText){
-            box.value = initialPrefix + directText + '\n';
+            groqFullRaw = dedupeWhisperHallucinations(directText);
+            box.value = initialPrefix + groqFullRaw + '\n';
             committed = box.value;
             cur().tx = box.value;
             updateWordCount();
@@ -1203,11 +1357,11 @@ async function transcribeAudioWithGemini(blob, options = {}){
             durSec
           };
           const segLabel = `第 ${i + 1} / ${wavSegments.length} 段`;
-          const pct = 20 + Math.round(((i + 0.3) / wavSegments.length) * 75);
+          const pct = 20 + Math.round(((i + 0.3) / wavSegments.length) * 60);
           updateProgressUI(`⚡ Groq Whisper 極速聽寫中（${segLabel}：${fmtTime(seg.offsetSec)} ～ ${fmtTime(seg.endSec)}）…`, pct);
-          const segTxt = await requestGroqWhisperChunk(seg.blob, `segment_${i + 1}.wav`, seg.offsetSec, groqKey, l1, signal, segLabel);
+          const segTxt = await requestGroqWhisperChunk(seg.blob, `segment_${i + 1}.wav`, seg.offsetSec, groqKey, l1, signal, segLabel, kwHint);
           if(segTxt){
-            resultsByIdx[i] = segTxt;
+            resultsByIdx[i] = dedupeWhisperHallucinations(segTxt);
             box.value = initialPrefix + resultsByIdx.filter(Boolean).join('\n') + '\n';
             committed = box.value;
             cur().tx = box.value;
@@ -1217,8 +1371,28 @@ async function transcribeAudioWithGemini(blob, options = {}){
           }
           resumeTask.nextIdx = i + 1;
         }
-        if(!resultsByIdx.join('').trim()){
+        groqFullRaw = dedupeWhisperHallucinations(resultsByIdx.filter(Boolean).join('\n'));
+        if(!groqFullRaw.trim()){
           throw new Error('Groq 未回傳文字，請確認音檔是否有清晰說話聲');
+        }
+      }
+
+      // 第二階段：自動交給 Gemini 單次純文字校對（若 Gemini 免費額度滿或忙碌，1 秒無痛保留 Groq 乾淨原稿）
+      let checkedByGemini = false;
+      let skipReason = '';
+      if(groqFullRaw && !signal.aborted){
+        updateProgressUI('✨ Groq 初稿完成！正在由 Gemini 進行錯字與專有名詞校對（滿額將自動保留 Groq 稿）…', 86);
+        const pr = await proofreadTranscriptWithGemini(groqFullRaw, kwHint, apiKey, signal);
+        if(pr.checked && pr.text){
+          checkedByGemini = true;
+          box.value = initialPrefix + pr.text + '\n';
+          committed = box.value;
+          cur().tx = box.value;
+          updateWordCount();
+          save();
+          box.scrollTop = box.scrollHeight;
+        } else {
+          skipReason = pr.reason || '';
         }
       }
 
@@ -1229,8 +1403,13 @@ async function transcribeAudioWithGemini(blob, options = {}){
         updateWordCount();
         save();
       }
-      finishProgressUI(true, '⚡ Groq Whisper 極速聽寫完成！已自動標記精準 [分:秒] 時間戳記');
-      toast('⚡ Groq Whisper 極速聽寫完成！可以直接按下方生成會議紀錄囉');
+      if(checkedByGemini){
+        finishProgressUI(true, '✨ Groq 聽寫 ＋ Gemini 校對完成！已自動去跳針並修正專有名詞');
+        toast('✨ 逐字稿聽寫與 Gemini 校對完成！');
+      } else {
+        finishProgressUI(true, `⚡ Groq 聽寫完成（已自動去跳針${skipReason ? `；${skipReason}，已保留 Groq 原稿` : ''}）`);
+        toast(skipReason ? `⚡ Groq 聽寫完成（${skipReason}，已自動保留 Groq 乾淨原稿）` : '⚡ Groq Whisper 聽寫完成！');
+      }
       return;
     }
     // ===================================================================================================
@@ -2108,6 +2287,90 @@ function buildExportHTML(m, recTimeStr){
     `<h2>二、原始對話逐字稿（含時間戳記）</h2><div class="box">${txHtml}</div>` +
     `</body></html>`;
 }
+
+function buildTranscriptExportHTML(m, recTimeStr){
+  const title = esc(m.title || '未命名會議');
+  const time = esc(tf(m.time));
+  const txHtml = esc(m.tx.trim() || '（無逐字稿）').replace(/\n/g, '<br>');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title} - 會議逐字稿</title>` +
+    `<style>body{font-family:"Microsoft JhengHei","PingFang TC",sans-serif;line-height:1.8;color:#16181d;padding:28px;max-width:820px;margin:0 auto}` +
+    `h1{font-size:21px;border-bottom:2px solid #b8620a;padding-bottom:8px;margin-bottom:14px}` +
+    `.meta{background:#f6f7f9;padding:12px 16px;border-radius:8px;font-size:14px;margin-bottom:18px}` +
+    `.box{border:1px solid #d0d5dd;border-radius:8px;padding:16px;font-size:14.5px;white-space:normal;word-break:break-word}</style></head><body>` +
+    `<h1>${title}｜會議逐字稿</h1>` +
+    `<div class="meta"><b>會議時間：</b>${time}<br><b>建檔時間：</b>${esc(recTimeStr)}</div>` +
+    `<div class="box">${txHtml}</div></body></html>`;
+}
+
+if($('#tx-txt')) $('#tx-txt').onclick=()=>{
+  const m=cur();
+  if(!m.tx.trim()) return toast('目前沒有可匯出的逐字稿');
+  const titleStr = (m.title || '未命名會議').replace(/[\\/:*?"<>|]/g, '_');
+  const dt = getFileDateTime();
+  const txtDoc = `會議主題：${m.title || '未命名會議'}\n會議時間：${tf(m.time)}\n建檔時間：${m.recCreatedAt || dt.readable}\n\n${m.tx.trim()}\n`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF', txtDoc], { type: 'text/plain;charset=utf-8' }));
+  a.download = `${titleStr}_逐字稿_${dt.fileTag}.txt`;
+  a.click();
+  toast('已匯出逐字稿 (.txt)！');
+};
+
+if($('#tx-md')) $('#tx-md').onclick=()=>{
+  const m=cur();
+  if(!m.tx.trim()) return toast('目前沒有可匯出的逐字稿');
+  const titleStr = (m.title || '未命名會議').replace(/[\\/:*?"<>|]/g, '_');
+  const dt = getFileDateTime();
+  const mdDoc = `# ${m.title || '未命名會議'}｜會議逐字稿\n\n- **會議時間**：${tf(m.time)}\n- **建檔時間**：${m.recCreatedAt || dt.readable}\n\n---\n\n${m.tx.trim().split('\n').join('\n\n')}\n`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF', mdDoc], { type: 'text/markdown;charset=utf-8' }));
+  a.download = `${titleStr}_逐字稿_${dt.fileTag}.md`;
+  a.click();
+  toast('已匯出逐字稿 (.md)！');
+};
+
+if($('#tx-doc')) $('#tx-doc').onclick=()=>{
+  const m=cur();
+  if(!m.tx.trim()) return toast('目前沒有可匯出的逐字稿');
+  const titleStr = (m.title || '未命名會議').replace(/[\\/:*?"<>|]/g, '_');
+  const dt = getFileDateTime();
+  const htmlDoc = buildTranscriptExportHTML(m, m.recCreatedAt || dt.readable);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF', htmlDoc], { type: 'application/msword;charset=utf-8' }));
+  a.download = `${titleStr}_逐字稿_${dt.fileTag}.doc`;
+  a.click();
+  toast('已匯出逐字稿 Word (.doc)！');
+};
+
+if($('#tx-pdf')) $('#tx-pdf').onclick=()=>{
+  const m=cur();
+  if(!m.tx.trim()) return toast('目前沒有可匯出的逐字稿');
+  const dt = getFileDateTime();
+  const htmlDoc = buildTranscriptExportHTML(m, m.recCreatedAt || dt.readable);
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed'; iframe.style.right = '0'; iframe.style.bottom = '0';
+  iframe.style.width = '0'; iframe.style.height = '0'; iframe.style.border = '0';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow.document;
+  doc.open(); doc.write(htmlDoc); doc.close();
+  toast('正在開啟逐字稿 PDF 列印視窗（請選「另存為 PDF」）');
+  setTimeout(()=>{
+    iframe.contentWindow.focus();
+    iframe.contentWindow.print();
+    setTimeout(()=> document.body.removeChild(iframe), 2000);
+  }, 350);
+};
+
+if($('#tx-cp')) $('#tx-cp').onclick=()=>{
+  const val = $('#tx').value;
+  if(!val) return toast('沒有可複製的逐字稿');
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(val).then(()=>toast('已複製完整逐字稿到剪貼簿！')).catch(()=>{
+      $('#tx').select(); document.execCommand('copy'); toast('已複製逐字稿');
+    });
+  } else {
+    $('#tx').select(); document.execCommand('copy'); toast('已複製逐字稿');
+  }
+};
 
 $('#dlw').onclick=()=>{
   const m=cur();
