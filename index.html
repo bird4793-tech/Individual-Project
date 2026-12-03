@@ -1096,7 +1096,7 @@ async function proofreadTranscriptWithGemini(rawTranscript, keywords, apiKey, si
   // 僅使用右上角 Gemini Key（帳號 B）前端直連 3～5 秒校對，絕不碰 GAS 後台（把 GAS 帳號 A 100% 留給會議紀錄）
   // 遇到 503 忙碌或逾時會自動換不忙碌的模型（gemini-2.5-flash-lite）接手；遇到 429 滿額則立刻停手不浪費時間
   if(!apiKey){
-    return { text: rawTranscript, checked: false, reason: '未填右上角 Gemini Key', fixCount: 0 };
+    return { text: rawTranscript, checked: false, reason: '', fixCount: 0 };
   }
   const proofModels = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'];
   let lastReason = 'Gemini 忙碌中';
@@ -1316,8 +1316,8 @@ async function transcribeAudioWithGemini(blob, options = {}){
       ? resumeState.initialPrefix
       : ((replaceExisting || !box.value.trim()) ? '' : (box.value.trimEnd() + '\n\n'));
 
-    // ========== 模式 A：Gemini 原生雙語精準聽寫（僅走右上角帳號 B 前端直連，20 分鐘自動切段；絕不退回 GAS，遇 429/503/逾時 1 秒自動無縫轉交 Groq！）==========
-    if(asrEngine === 'gemini' && apiKey && !resumeState){
+    // ========== 模式 A：Gemini 原生雙語精準聽寫（選 Gemini 模式、或訪客只填 Gemini Key 沒填 Groq Key 時自動啟用；20 分鐘切段，絕不退回 GAS，遇 429/503 自動無縫轉交 Groq！）==========
+    if((asrEngine === 'gemini' || !groqKey) && apiKey && !resumeState){
       try{
         updateProgressUI('🎯 啟動 Gemini 原生雙語精準聽寫（20 分鐘自動切段，直連不經 GAS）…', 10);
         const wavSegs20 = await decodeAndSliceToWavSegments(blob, MAX_SEC, 1200);
@@ -1536,7 +1536,7 @@ async function transcribeAudioWithGemini(blob, options = {}){
       let checkedByGemini = false;
       let fixCount = 0;
       let skipReason = '';
-      if(groqFullRaw && !signal.aborted){
+      if(groqFullRaw && apiKey && !signal.aborted){
         updateProgressUI('✨ Groq 初稿完成！正在由 Gemini（帳號 B）進行 3 秒錯字與專有名詞校對…', 86);
         const pr = await proofreadTranscriptWithGemini(groqFullRaw, kwHint, apiKey, signal);
         if(pr.checked && pr.text){
@@ -1855,20 +1855,16 @@ $('#inv').onclick=async ()=>{
   const e=new Date(s.getTime()+m.dur*6e4),f=d=>d.toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
   const to=getValidRecipients();
   const title=m.title||'未命名會議';
-  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//SuiyuanHearing//ZH','BEGIN:VEVENT','UID:'+m.id+'@meeting','DTSTAMP:'+f(new Date),'DTSTART:'+f(s),'DTEND:'+f(e),'SUMMARY:'+title,'DESCRIPTION:'+encodeURIComponent('會議邀請：'+title),...to.map(a=>'ATTENDEE;CN='+a+':mailto:'+a),'END:VEVENT','END:VCALENDAR'].join('\r\n');
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar;charset=utf-8'}));
-  a.download=title+'.ics';
-  a.click();
+  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//SuiyuanHearing//ZH','METHOD:REQUEST','BEGIN:VEVENT','UID:'+m.id+'@meeting','DTSTAMP:'+f(new Date),'DTSTART:'+f(s),'DTEND:'+f(e),'SUMMARY:'+title,'DESCRIPTION:會議邀請：'+title,...to.map(a=>'ATTENDEE;CN='+a+';RSVP=TRUE:mailto:'+a),'END:VEVENT','END:VCALENDAR'].join('\r\n');
 
   const adminSecret = (L('mp_admin_secret', '') || '').trim();
   if(to.length && adminSecret){
     const b=$('#inv');
     b.disabled=true;
-    b.textContent='正在寄送會議邀請 Email…';
+    b.textContent='正在寄送含行事曆邀請之 Email…';
     try{
       const invSubject = `【會議邀請】${title} (${tf(m.time)})`;
-      const invBody = `您好，誠摯邀請您參加以下會議：\n\n` +
+      const invBody = `您好，誠摯邀請您參加以下會議（可直接於信件上方一鍵加入行事曆）：\n\n` +
         `會議主題：${title}\n` +
         `會議時間：${tf(m.time)}\n` +
         `預計時長：${m.dur || 30} 分鐘\n` +
@@ -1882,21 +1878,28 @@ $('#inv').onclick=async ()=>{
           secret: adminSecret,
           recipients: to.join(','),
           subject: invSubject,
-          body: invBody
+          body: invBody,
+          ics
         })
       });
       const data = await resp.json();
       if(data.error) throw new Error(data.error);
-      toast(`已下載 .ics 行事曆，並成功寄出會議邀請 Email 給 ${to.length} 位對象！`);
+      toast(`已寄出含行事曆卡片的會議邀請給 ${to.length} 位對象！`);
     }catch(err){
-      toast(`已下載 .ics 行事曆（Email 寄送失敗：${err.message}）`);
+      toast(`會議邀請寄送失敗：${err.message}`);
     }finally{
       b.disabled=false;
       applyCopyMode(L('mp_mode', 'funny'));
     }
-  } else {
-    toast(to.length ? '行事曆邀請檔（.ics）已下載（訪客模式不透過站長信箱發信）' : '行事曆邀請檔（.ics）已下載');
+    return;
   }
+
+  // 訪客模式（或未選收件人）：直接下載 .ics 行事曆檔，不動用站長信箱
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar;charset=utf-8'}));
+  a.download=title+'.ics';
+  a.click();
+  toast(to.length ? '行事曆邀請檔（.ics）已下載（訪客模式不透過站長信箱發信）' : '行事曆邀請檔（.ics）已下載');
 };
 
 $('#gen').onclick=async ()=>{
@@ -1948,8 +1951,8 @@ $('#gen').onclick=async ()=>{
     let lastGroqErr = '';
 
     const adminSecret = (L('mp_admin_secret', '') || '').trim();
-    if (!adminSecret && !customKey) {
-      throw new Error('請先於右上角填入您自己的免費 Gemini Key（本網站不共用站長額度，資料全程直連您的帳號）');
+    if (!adminSecret && !customKey && !groqKey) {
+      throw new Error('請先於右上角填入您自己的免費 Groq Key 或 Gemini Key（本網站不共用站長額度，資料全程直連您的帳號）');
     }
 
     // 第一順位（僅限已輸入站長暗號之本人）：優先走 GAS 後台帳號 A（獨立 20 次額度）；訪客無暗號絕不呼叫 GAS！
@@ -2055,8 +2058,46 @@ $('#gen').onclick=async ()=>{
       }
     }
 
+    // 第三順位（僅限「未填 Gemini Key 也無站長暗號，只填 Groq Key」的訪客）：直接用訪客自己的 Groq 大模型產出會議紀錄，單一 Key 就能跑完全程！
+    if (!outText && !adminSecret && !customKey && groqKey) {
+      const groqModels = await getAvailableGroqTextModels(groqKey);
+      const safePrompt = p.length > 26000 ? (p.slice(0, 26000) + '\n…（逐字稿較長，已自動截斷前段進行摘要；若需完整超長會議摘要建議補填免費 Gemini Key）') : p;
+      for (const gm of groqModels.slice(0, 3)) {
+        try {
+          b.textContent = `⚡ Groq 整理會議紀錄中（${gm}）…`;
+          const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${groqKey}`
+            },
+            body: JSON.stringify({
+              model: gm,
+              temperature: 0.2,
+              max_tokens: 4096,
+              messages: [{ role: 'user', content: safePrompt }]
+            })
+          });
+          if (!resp.ok) {
+            const ej = await resp.json().catch(() => ({}));
+            lastGroqErr = `Groq ${gm} (${resp.status}): ${ej?.error?.message || '忙碌中'}`;
+            if (resp.status === 401) break;
+            continue;
+          }
+          const data = await resp.json();
+          const txt = (data?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+          if (txt) {
+            outText = txt;
+            break;
+          }
+        } catch (err) {
+          lastGroqErr = err.message || String(err);
+        }
+      }
+    }
+
     if (!outText) {
-      throw new Error(lastGeminiErr || 'Gemini 伺服器暫時忙碌中，請稍後再試');
+      throw new Error(lastGeminiErr || lastGroqErr || 'AI 伺服器暫時忙碌中，請稍後再試');
     }
 
     if(!outText.includes('錄音建檔時間')){
